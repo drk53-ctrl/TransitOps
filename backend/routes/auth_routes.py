@@ -137,12 +137,17 @@ def login_for_access_token(
 @router.post("/api-signup", response_model=UserOut)
 def api_signup(data: UserCreate, db: Session = Depends(get_db)):
     clean_email = data.email.strip().lower()
+    if not clean_email or "@" not in clean_email:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
     if db.query(User).filter(User.email == clean_email).first():
         raise HTTPException(status_code=400, detail="Email is already registered.")
     if len(data.password) < 4:
         raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
+    if len(data.password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=400, detail="Password must be 72 bytes or fewer.")
 
-    chosen_role = data.role if data.role in VALID_ROLES else "Staff"
+    normalized_role = (data.role or "Staff").strip().title()
+    chosen_role = normalized_role if normalized_role in VALID_ROLES else "Staff"
     user = User(
         email=clean_email,
         password=hash_password(data.password),

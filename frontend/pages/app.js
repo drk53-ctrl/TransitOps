@@ -33,12 +33,38 @@
         el.innerHTML = `<div class="alert ${cls}">${esc(msg)}</div>`;
     }
 
+    function formatApiError(data, status) {
+        if (!data) return `Request failed (${status})`;
+        if (typeof data.detail === "string") return data.detail;
+        if (Array.isArray(data.detail)) {
+            return data.detail
+                .map((item) => (item && item.msg ? item.msg : JSON.stringify(item)))
+                .join("; ");
+        }
+        return `Request failed (${status})`;
+    }
+
     async function apiFetch(path, options = {}) {
         const headers = Object.assign({}, options.headers || {});
         if (state.token) {
             headers["Authorization"] = `Bearer ${state.token}`;
         }
-        const res = await fetch(`${getApiBaseUrl()}${path}`, Object.assign({}, options, { headers }));
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 60000);
+        let res;
+        try {
+            res = await fetch(
+                `${getApiBaseUrl()}${path}`,
+                Object.assign({}, options, { headers, signal: controller.signal })
+            );
+        } catch (err) {
+            if (err && err.name === "AbortError") {
+                throw new Error("Server request timed out. If the Render backend is waking up from sleep, please try again in a few seconds.");
+            }
+            throw new Error("Could not reach the backend server. Please verify the backend is running and CORS allows this site.");
+        } finally {
+            clearTimeout(timer);
+        }
         const text = await res.text();
         let data = null;
         try {
@@ -51,7 +77,7 @@
             throw new Error("Session expired. Please log in again.");
         }
         if (!res.ok) {
-            throw new Error((data && data.detail) || `Request failed (${res.status})`);
+            throw new Error(formatApiError(data, res.status));
         }
         return data;
     }
@@ -664,45 +690,73 @@
         showAlert("auth-alert", "");
     };
 
+    async function signInWithCredentials(email, password) {
+        const body = new URLSearchParams({
+            username: email.trim(),
+            password: password,
+        });
+        const data = await apiFetch("/auth/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: body.toString(),
+        });
+        state.token = data.access_token;
+        localStorage.setItem("transitops_token", state.token);
+        await initSession();
+    }
+
     document.getElementById("login-form").onsubmit = async (e) => {
         e.preventDefault();
         showAlert("auth-alert", "");
+        const btn = document.getElementById("login-submit-btn");
+        const prevText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Signing in...";
         try {
-            const body = new URLSearchParams({
-                username: document.getElementById("login-email").value,
-                password: document.getElementById("login-password").value,
-            });
-            const data = await apiFetch("/auth/token", {
-                method: "POST",
-                headers: { "Content-Type": "application/x-www-form-urlencoded" },
-                body: body.toString(),
-            });
-            state.token = data.access_token;
-            localStorage.setItem("transitops_token", state.token);
-            await initSession();
+            await signInWithCredentials(
+                document.getElementById("login-email").value,
+                document.getElementById("login-password").value
+            );
         } catch (err) {
             showAlert("auth-alert", err.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = prevText;
         }
     };
 
     document.getElementById("signup-form").onsubmit = async (e) => {
         e.preventDefault();
         showAlert("auth-alert", "");
+        const btn = document.getElementById("signup-submit-btn");
+        const prevText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Creating account...";
+        const email = document.getElementById("signup-email").value.trim();
+        const password = document.getElementById("signup-password").value;
         try {
             await apiFetch("/auth/api-signup", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     full_name: document.getElementById("signup-name").value || null,
-                    email: document.getElementById("signup-email").value,
-                    password: document.getElementById("signup-password").value,
+                    email: email,
+                    password: password,
                     role: document.getElementById("signup-role").value,
                 }),
             });
-            document.getElementById("toggle-auth-mode").click();
-            showAlert("auth-alert", "Account created! Please sign in.", "success");
+            try {
+                await signInWithCredentials(email, password);
+            } catch {
+                document.getElementById("toggle-auth-mode").click();
+                document.getElementById("login-email").value = email;
+                showAlert("auth-alert", "Account created! Please sign in.", "success");
+            }
         } catch (err) {
             showAlert("auth-alert", err.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = prevText;
         }
     };
 
@@ -714,5 +768,7 @@
         };
     });
 
+    // Wake up Render free-tier backend in the background as soon as the page loads
+    fetch(`${getApiBaseUrl()}/api/health`).catch(() => {});
     initSession();
 })();

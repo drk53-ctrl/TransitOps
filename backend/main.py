@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,8 +29,21 @@ ensure_schema_columns()
 
 app = FastAPI(title="TransitOps")
 
+
+def _normalize_origin(raw: str) -> str:
+    val = raw.strip().rstrip("/")
+    if val == "*":
+        return "*"
+    parsed = urlsplit(val)
+    if parsed.scheme and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return val
+
+
 raw_origins = os.environ.get("ALLOWED_ORIGINS", "*")
-allowed_origins = [o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip()]
+allowed_origins = [_normalize_origin(o) for o in raw_origins.split(",") if o.strip()]
+if not allowed_origins:
+    allowed_origins = ["*"]
 
 app.add_middleware(
     CORSMiddleware,
