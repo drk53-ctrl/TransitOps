@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.model import User
 
-SECRET_KEY = "transitops_secret_key_change_in_production"
+SECRET_KEY = os.environ.get("SECRET_KEY", "transitops_secret_key_change_in_production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 12
 

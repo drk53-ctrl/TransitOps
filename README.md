@@ -79,3 +79,26 @@ Open the printed URL (e.g. `http://127.0.0.1:8000` or `http://127.0.0.1:8001`) i
 ```powershell
 .\.venv\Scripts\python.exe -m unittest tests/test_transitops.py -v
 ```
+
+## Deploying: Render (Backend) + GitHub Pages (Frontend)
+
+Because GitHub Pages only serves static HTML/CSS/JS (not Jinja2 templates), the repository includes:
+- `frontend/pages/` — Static SPA frontend that connects to the backend API using `API_BASE_URL` in `frontend/pages/config.js`.
+- `.github/workflows/deploy-pages.yml` — GitHub Actions workflow that injects your Render URL from GitHub Secrets (`BACKEND_API_URL`) into `frontend/pages/config.js` and deploys to GitHub Pages.
+- `render.yaml` — Render Web Service configuration for the FastAPI backend.
+
+### 1. Deploy Backend to Render
+1. Create a **New Web Service** on Render connected to this repository (or use the `render.yaml` Blueprint).
+2. **Build Command**: `pip install -r requirements.txt`
+3. **Start Command**: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+4. **Environment Variables** on Render:
+   - `SECRET_KEY`: any strong random string
+   - `ALLOWED_ORIGINS`: your GitHub Pages origin, e.g. `https://<your-github-username>.github.io` (or `*`)
+5. Note your Render URL, e.g. `https://transitops-backend.onrender.com`.
+
+### 2. Add GitHub Secret & Deploy Frontend to GitHub Pages
+1. In your GitHub repo, go to **Settings → Secrets and variables → Actions → New repository secret**.
+2. Create secret **`BACKEND_API_URL`** with value `https://<your-render-service>.onrender.com` (no trailing slash needed).
+3. Go to **Settings → Pages** and set **Source** to **GitHub Actions**.
+4. Push to `main` (or run the **Deploy Frontend to GitHub Pages** workflow manually from the **Actions** tab).
+

@@ -15,7 +15,7 @@ from backend.auth import (
 )
 from backend.database import get_db
 from backend.model import User
-from backend.schemas import Token, UserOut
+from backend.schemas import Token, UserCreate, UserOut
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "frontend" / "templates"))
@@ -132,6 +132,28 @@ def login_for_access_token(
         {"email": user.email, "role": user.role, "user_id": user.id}
     )
     return {"access_token": token, "token_type": "bearer"}
+
+
+@router.post("/api-signup", response_model=UserOut)
+def api_signup(data: UserCreate, db: Session = Depends(get_db)):
+    clean_email = data.email.strip().lower()
+    if db.query(User).filter(User.email == clean_email).first():
+        raise HTTPException(status_code=400, detail="Email is already registered.")
+    if len(data.password) < 4:
+        raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
+
+    chosen_role = data.role if data.role in VALID_ROLES else "Staff"
+    user = User(
+        email=clean_email,
+        password=hash_password(data.password),
+        role=chosen_role,
+        full_name=data.full_name.strip() if data.full_name else None,
+        is_active=1,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 @router.get("/me", response_model=UserOut)

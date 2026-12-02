@@ -79,6 +79,7 @@ class TransitOpsVerificationTest(unittest.TestCase):
             MaintenanceCreate,
             TripCompleteRequest,
             TripCreate,
+            UserCreate,
             VehicleCreate,
         )
 
@@ -432,7 +433,22 @@ class TransitOpsVerificationTest(unittest.TestCase):
             self.assertEqual(rep["total_revenue"], 38000.0)
             self.assertAlmostEqual(rep["net_profit"], 15200.0)
 
-            # 14. Admin User Management API
+            # 14. Admin User Management API & Health / API Signup (used by GitHub Pages SPA)
+            health = self.app.router.routes[0]
+            from backend.main import health_check
+
+            self.assertEqual(health_check()["status"], "ok")
+            spa_user = auth_routes.api_signup(
+                UserCreate(
+                    email="spa@transitops.test",
+                    password="Password123",
+                    role="Staff",
+                    full_name="SPA User",
+                ),
+                db=db,
+            )
+            self.assertEqual(spa_user.email, "spa@transitops.test")
+
             all_users = users_api.list_users(db=db, _=admin_user)
             self.assertGreaterEqual(len(all_users), 3)
 
