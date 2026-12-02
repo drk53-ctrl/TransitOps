@@ -1,112 +1,50 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func
 
+from backend.auth import get_current_user
 from backend.database import get_db
-from backend.model import Vehicle, Driver, Trip, Maintenance
+from backend.model import User
+from backend.services.analytics_service import get_dashboard_data
 
 router = APIRouter(
-    prefix="/dashboard",
-    tags=["Dashboard"]
+    prefix="/api/dashboard",
+    tags=["Dashboard"],
 )
 
 
 @router.get("")
-def dashboard(db: Session = Depends(get_db)):
-
-    total_vehicles = db.query(Vehicle).count()
-
-    available_vehicles = db.query(Vehicle).filter(
-        Vehicle.status == "Available"
-    ).count()
-
-    maintenance_vehicles = db.query(Vehicle).filter(
-        Vehicle.status == "Maintenance"
-    ).count()
-
-    available_drivers = db.query(Driver).filter(
-        Driver.status == "Available"
-    ).count()
-
-    active_trips = db.query(Trip).filter(
-        Trip.status == "Dispatched"
-    ).count()
-
-    completed_trips = db.query(Trip).filter(
-        Trip.status == "Completed"
-    ).count()
-
-    pending_maintenance = db.query(Maintenance).filter(
-        Maintenance.status == "Pending"
-    ).count()
-
-    trip_status = db.query(
-        Trip.status,
-        func.count(Trip.id)
-    ).group_by(
-        Trip.status
-    ).all()
-
-    vehicle_status = db.query(
-        Vehicle.status,
-        func.count(Vehicle.id)
-    ).group_by(
-        Vehicle.status
-    ).all()
-
-    recent_trips = db.query(Trip).order_by(
-        Trip.id.desc()
-    ).limit(5).all()
-
-    upcoming_maintenance = db.query(Maintenance).filter(
-        Maintenance.status == "Pending"
-    ).order_by(
-        Maintenance.scheduled_date
-    ).limit(5).all()
-
+def dashboard(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    data = get_dashboard_data(db)
     return {
-        "summary": {
-            "total_vehicles": total_vehicles,
-            "available_vehicles": available_vehicles,
-            "maintenance_vehicles": maintenance_vehicles,
-            "available_drivers": available_drivers,
-            "active_trips": active_trips,
-            "completed_trips": completed_trips,
-            "pending_maintenance": pending_maintenance
-        },
-        "trip_status": [
-            {
-                "status": status,
-                "count": count
-            }
-            for status, count in trip_status
-        ],
-        "vehicle_status": [
-            {
-                "status": status,
-                "count": count
-            }
-            for status, count in vehicle_status
-        ],
+        "summary": data["summary"],
+        "expense_breakdown": data["expense_breakdown"],
         "recent_trips": [
             {
                 "id": trip.id,
                 "vehicle_id": trip.vehicle_id,
+                "vehicle_number": trip.vehicle.vehicle_number if trip.vehicle else None,
                 "driver_id": trip.driver_id,
+                "driver_name": trip.driver.name if trip.driver else None,
+                "source": trip.source,
+                "destination": trip.destination,
                 "status": trip.status,
-                "start_date": trip.start_date,
-                "destination": trip.destination
+                "start_time": trip.start_time,
             }
-            for trip in recent_trips
+            for trip in data["recent_trips"]
         ],
         "upcoming_maintenance": [
             {
                 "id": item.id,
                 "vehicle_id": item.vehicle_id,
-                "issue": item.issue,
-                "scheduled_date": item.scheduled_date,
-                "status": item.status
+                "vehicle_number": item.vehicle.vehicle_number if item.vehicle else None,
+                "service_type": item.service_type,
+                "description": item.description,
+                "next_service_date": item.next_service_date,
+                "status": item.status,
             }
-            for item in upcoming_maintenance
-        ]
+            for item in data["upcoming_maintenance"]
+        ],
     }

@@ -1,124 +1,118 @@
 {% extends "base.html" %}
 
-{% block title %}
-Trip Details - TransitOps
-{% endblock %}
-
+{% block title %}Trip #{{ trip.id }} - TransitOps{% endblock %}
 
 {% block content %}
-
-
-<h1>
-    Trip Details
-</h1>
-
-
-<div class="details-card">
-
-
-    <p>
-        <strong>
-            Vehicle:
-        </strong>
-
-        {{ trip.vehicle.vehicle_number }}
-    </p>
-
-
-    <p>
-        <strong>
-            Driver:
-        </strong>
-
-        {{ trip.driver.name }}
-    </p>
-
-
-    <p>
-        <strong>
-            Source:
-        </strong>
-
-        {{ trip.source }}
-    </p>
-
-
-    <p>
-        <strong>
-            Destination:
-        </strong>
-
-        {{ trip.destination }}
-    </p>
-
-
-    <p>
-        <strong>
-            Distance:
-        </strong>
-
-        {{ trip.distance }} km
-    </p>
-
-
-    <p>
-        <strong>
-            Start Time:
-        </strong>
-
-        {{ trip.start_time }}
-    </p>
-
-
-    <p>
-        <strong>
-            End Time:
-        </strong>
-
-        {{ trip.end_time }}
-    </p>
-
-
-    <p>
-        <strong>
-            Status:
-        </strong>
-
-        {{ trip.status }}
-    </p>
-
-
+<div class="page-header">
+    <h1>Trip #{{ trip.id }} Details</h1>
+    <a href="/trips" class="btn btn-secondary">Back to Trips</a>
 </div>
 
-
-
-{% if trip.status == "Running" %}
-
-
-<form method="post" action="/trips/{{ trip.id }}/complete">
-
-
-    <button type="submit">
-        Complete Trip
-    </button>
-
-
-</form>
-
-
-<form method="post" action="/trips/{{ trip.id }}/cancel">
-
-
-    <button type="submit">
-        Cancel Trip
-    </button>
-
-
-</form>
-
-
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
 {% endif %}
 
+<div class="details-card">
+    <div class="details-grid">
+        <div class="details-item">
+            <strong>Vehicle</strong>
+            <span>{{ trip.vehicle.vehicle_number if trip.vehicle else trip.vehicle_id }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Driver</strong>
+            <span>{{ trip.driver.name if trip.driver else trip.driver_id }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Route</strong>
+            <span>{{ trip.source }} &rarr; {{ trip.destination }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Status</strong>
+            <span class="badge {% if trip.status == 'Completed' %}badge-green{% elif trip.status in ('Running', 'Dispatched') %}badge-blue{% elif trip.status in ('Scheduled', 'Draft') %}badge-yellow{% else %}badge-gray{% endif %}">
+                {{ trip.status }}
+            </span>
+        </div>
+        <div class="details-item">
+            <strong>Cargo Weight</strong>
+            <span>{{ "%.1f"|format(trip.cargo_weight or 0) }} kg</span>
+        </div>
+        <div class="details-item">
+            <strong>Planned / Actual Distance</strong>
+            <span>{{ "%.1f"|format(trip.distance or 0) }} km / {{ "%.1f"|format(trip.actual_distance) if trip.actual_distance is not none else "-" }} km</span>
+        </div>
+        <div class="details-item">
+            <strong>Start Time</strong>
+            <span>{{ trip.start_time or trip.scheduled_start or "-" }}</span>
+        </div>
+        <div class="details-item">
+            <strong>End Time</strong>
+            <span>{{ trip.end_time or trip.scheduled_end or "-" }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Odometer (Start &rarr; End)</strong>
+            <span>{{ trip.start_odometer if trip.start_odometer is not none else "-" }} &rarr; {{ trip.end_odometer if trip.end_odometer is not none else "-" }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Fuel Used</strong>
+            <span>{{ "%.2f"|format(trip.fuel_used) ~ " L" if trip.fuel_used is not none else "-" }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Toll Cost</strong>
+            <span>₹ {{ "%.2f"|format(trip.toll_cost or 0) }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Revenue</strong>
+            <span>₹ {{ "%.2f"|format(trip.revenue or 0) }}</span>
+        </div>
+    </div>
+    {% if trip.notes %}
+    <p style="margin-top:14px;"><strong>Notes:</strong> {{ trip.notes }}</p>
+    {% endif %}
+</div>
 
+{% if trip.status in ("Scheduled", "Draft") %}
+<div class="actions-cell" style="margin-bottom:20px;">
+    <form method="post" action="/trips/{{ trip.id }}/dispatch" class="inline-form">
+        <button type="submit" class="btn btn-success">Dispatch Trip Now</button>
+    </form>
+    <form method="post" action="/trips/{{ trip.id }}/cancel" class="inline-form">
+        <button type="submit" class="btn btn-danger">Cancel Trip</button>
+    </form>
+</div>
+{% endif %}
 
+{% if trip.status in ("Running", "Dispatched") %}
+<form method="post" action="/trips/{{ trip.id }}/complete" class="card-form">
+    <h2>Complete Trip</h2>
+    <div class="form-grid">
+        <div>
+            <label>Final Odometer (km) (Current: {{ trip.vehicle.odometer if trip.vehicle else 0 }})</label>
+            <input type="number" step="0.1" min="{{ trip.vehicle.odometer if trip.vehicle else 0 }}" name="end_odometer" placeholder="Leave blank to use planned distance">
+        </div>
+        <div>
+            <label>Fuel Used (Litres)</label>
+            <input type="number" step="0.01" min="0" name="fuel_used" placeholder="Optional">
+        </div>
+        <div>
+            <label>Fuel Cost (₹) (auto-logs Fuel &amp; Expense)</label>
+            <input type="number" step="0.01" min="0" name="fuel_cost" placeholder="Optional">
+        </div>
+        <div>
+            <label>Total Toll Cost (₹)</label>
+            <input type="number" step="0.01" min="0" name="toll_cost" value="{{ trip.toll_cost or 0 }}">
+        </div>
+        <div>
+            <label>Final Freight Revenue (₹)</label>
+            <input type="number" step="0.01" min="0" name="revenue" value="{{ trip.revenue or 0 }}">
+        </div>
+    </div>
+    <div class="form-actions">
+        <button type="submit" class="btn btn-success">Complete Trip</button>
+    </div>
+</form>
+
+<form method="post" action="/trips/{{ trip.id }}/cancel" class="inline-form" style="margin-top:14px;display:inline-block;">
+    <button type="submit" class="btn btn-danger">Cancel Trip</button>
+</form>
+{% endif %}
 {% endblock %}

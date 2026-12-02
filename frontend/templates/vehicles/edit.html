@@ -1,116 +1,60 @@
 {% extends "base.html" %}
 
-{% block title %}
-Edit Vehicle - TransitOps
-{% endblock %}
-
+{% block title %}Edit Vehicle - TransitOps{% endblock %}
 
 {% block content %}
+<div class="page-header">
+    <h1>Edit Vehicle</h1>
+    <a href="/vehicles" class="btn btn-secondary">Back to Vehicles</a>
+</div>
 
-<h1>
-    Edit Vehicle
-</h1>
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
 
+<form method="post" action="/vehicles/{{ vehicle.id }}/edit" class="card-form">
+    <div class="form-grid">
+        <div>
+            <label>Vehicle Number *</label>
+            <input type="text" name="vehicle_number" value="{{ vehicle.vehicle_number }}" required>
+        </div>
+        <div>
+            <label>Vehicle Type *</label>
+            <input type="text" name="vehicle_type" value="{{ vehicle.vehicle_type }}" required>
+        </div>
+        <div>
+            <label>Model</label>
+            <input type="text" name="model" value="{{ vehicle.model or '' }}">
+        </div>
+        <div>
+            <label>Year</label>
+            <input type="number" name="year" value="{{ vehicle.year if vehicle.year is not none else '' }}">
+        </div>
+        <div>
+            <label>Cargo Capacity (kg)</label>
+            <input type="number" step="0.1" min="0" name="capacity" value="{{ vehicle.capacity if vehicle.capacity is not none else '' }}">
+        </div>
+        <div>
+            <label>Current Odometer (km)</label>
+            <input type="number" step="0.1" min="0" name="odometer" value="{{ vehicle.odometer if vehicle.odometer is not none else 0 }}">
+        </div>
+        <div>
+            <label>Acquisition Cost (₹)</label>
+            <input type="number" step="0.01" min="0" name="acquisition_cost" value="{{ vehicle.acquisition_cost if vehicle.acquisition_cost is not none else 0 }}">
+        </div>
+        <div>
+            <label>Status</label>
+            <select name="status">
+                {% for s in ["Available", "On Trip", "Maintenance", "Inactive"] %}
+                <option value="{{ s }}" {% if vehicle.status == s %}selected{% endif %}>{{ s }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
 
-<form method="post" action="/vehicles/{{ vehicle.id }}/edit">
-
-
-    <label>
-        Vehicle Number
-    </label>
-
-    <input
-        type="text"
-        name="vehicle_number"
-        value="{{ vehicle.vehicle_number }}"
-        required
-    >
-
-
-    <label>
-        Vehicle Type
-    </label>
-
-    <input
-        type="text"
-        name="vehicle_type"
-        value="{{ vehicle.vehicle_type }}"
-        required
-    >
-
-
-    <label>
-        Model
-    </label>
-
-    <input
-        type="text"
-        name="model"
-        value="{{ vehicle.model }}"
-    >
-
-
-    <label>
-        Year
-    </label>
-
-    <input
-        type="number"
-        name="year"
-        value="{{ vehicle.year }}"
-    >
-
-
-    <label>
-        Capacity
-    </label>
-
-    <input
-        type="number"
-        name="capacity"
-        value="{{ vehicle.capacity }}"
-    >
-
-
-    <label>
-        Status
-    </label>
-
-    <select name="status">
-
-        <option value="Available"
-        {% if vehicle.status == "Available" %}
-        selected
-        {% endif %}>
-            Available
-        </option>
-
-
-        <option value="On Trip"
-        {% if vehicle.status == "On Trip" %}
-        selected
-        {% endif %}>
-            On Trip
-        </option>
-
-
-        <option value="Maintenance"
-        {% if vehicle.status == "Maintenance" %}
-        selected
-        {% endif %}>
-            Maintenance
-        </option>
-
-
-    </select>
-
-
-    <button type="submit">
-        Update Vehicle
-    </button>
-
-
+    <div class="form-actions">
+        <button type="submit">Update Vehicle</button>
+        <a href="/vehicles" class="btn btn-secondary">Cancel</a>
+    </div>
 </form>
-
-
 {% endblock %}

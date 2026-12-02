@@ -1,135 +1,146 @@
-from fastapi import APIRouter, Depends, HTTPException, Form
-from fastapi.responses import RedirectResponse
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
-from backend.database import get_db
-from backend.model import User
 from backend.auth import (
+    VALID_ROLES,
+    create_access_token,
+    get_current_user,
     hash_password,
     verify_password,
-    create_access_token
 )
+from backend.database import get_db
+from backend.model import User
+from backend.schemas import Token, UserOut
 
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+templates = Jinja2Templates(directory=str(BASE_DIR / "frontend" / "templates"))
 
 router = APIRouter(
     prefix="/auth",
-    tags=["Authentication"]
+    tags=["Authentication"],
 )
-
 
 
 @router.post("/signup")
 def signup(
+    request: Request,
     email: str = Form(...),
     password: str = Form(...),
-    role: str = Form(...),
-    db: Session = Depends(get_db)
+    role: str = Form("Staff"),
+    full_name: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
 ):
-
-    existing = db.query(User).filter(
-        User.email == email
-    ).first()
-
+    clean_email = email.strip().lower()
+    existing = db.query(User).filter(User.email == clean_email).first()
 
     if existing:
-
-        raise HTTPException(
+        return templates.TemplateResponse(
+            request=request,
+            name="signup.html",
+            context={"error": "Email is already registered."},
             status_code=400,
-            detail="Email already registered"
         )
 
+    if len(password) < 4:
+        return templates.TemplateResponse(
+            request=request,
+            name="signup.html",
+            context={"error": "Password must be at least 4 characters."},
+            status_code=400,
+        )
+
+    chosen_role = role if role in VALID_ROLES else "Staff"
 
     user = User(
-        email=email,
+        email=clean_email,
         password=hash_password(password),
-        role=role
+        role=chosen_role,
+        full_name=full_name.strip() if full_name else None,
+        is_active=1,
     )
-
 
     db.add(user)
-
     db.commit()
-
     db.refresh(user)
 
-
-    return RedirectResponse(
-        url="/",
-        status_code=303
-    )
-
+    return RedirectResponse(url="/login?registered=1", status_code=303)
 
 
 @router.post("/login")
 def login(
+    request: Request,
     username: str = Form(...),
     password: str = Form(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
+    clean_email = username.strip().lower()
+    user = db.query(User).filter(User.email == clean_email).first()
 
-    user = db.query(User).filter(
-        User.email == username
-    ).first()
-
-
-    if not user:
-
-        raise HTTPException(
+    if not user or not verify_password(password, user.password):
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": "Invalid email or password."},
             status_code=401,
-            detail="Invalid email or password"
         )
 
-
-
-    if not verify_password(
-        password,
-        user.password
-    ):
-
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid email or password"
+    if not user.is_active:
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": "This account is deactivated. Contact an administrator."},
+            status_code=403,
         )
-
-
 
     token = create_access_token(
         {
             "email": user.email,
-            "role": user.role
+            "role": user.role,
+            "user_id": user.id,
         }
     )
 
-
-    response = RedirectResponse(
-        url="/dashboard",
-        status_code=303
-    )
-
-
+    response = RedirectResponse(url="/dashboard", status_code=303)
     response.set_cookie(
         key="access_token",
         value=token,
-        httponly=True
+        httponly=True,
+        samesite="lax",
     )
-
-
     return response
 
+
+@router.post("/token", response_model=Token)
+def login_for_access_token(
+    username: str = Form(...),
+    password: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    clean_email = username.strip().lower()
+    user = db.query(User).filter(User.email == clean_email).first()
+    if not user or not verify_password(password, user.password):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is deactivated")
+
+    token = create_access_token(
+        {"email": user.email, "role": user.role, "user_id": user.id}
+    )
+    return {"access_token": token, "token_type": "bearer"}
+
+
+@router.get("/me", response_model=UserOut)
+def read_current_user(current_user: User = Depends(get_current_user)):
+    return current_user
 
 
 @router.get("/logout")
 def logout():
-
-    response = RedirectResponse(
-        url="/",
-        status_code=303
-    )
-
-
-    response.delete_cookie(
-        "access_token"
-    )
-
-
+    response = RedirectResponse(url="/login", status_code=303)
+    response.delete_cookie("access_token")
     return response

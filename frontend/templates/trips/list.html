@@ -1,118 +1,69 @@
 {% extends "base.html" %}
 
-{% block title %}
-Trips - TransitOps
-{% endblock %}
-
+{% block title %}Trips - TransitOps{% endblock %}
 
 {% block content %}
-
-
 <div class="page-header">
-
-    <h1>
-        Trips
-    </h1>
-
-
-    <a href="/trips/create">
-        Create Trip
-    </a>
-
-
+    <h1>Trips &amp; Dispatch</h1>
+    <a href="/trips/create" class="btn">+ Create / Schedule Trip</a>
 </div>
 
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
 
+<div class="filter-bar">
+    {% for s in ["All", "Running", "Scheduled", "Completed", "Cancelled"] %}
+    <a href="/trips{% if s != 'All' %}?status={{ s }}{% endif %}" class="filter-chip {% if selected_status == s %}active{% endif %}">{{ s }}</a>
+    {% endfor %}
+</div>
 
-<table>
-
-    <thead>
-
-        <tr>
-
-            <th>
-                Vehicle
-            </th>
-
-            <th>
-                Driver
-            </th>
-
-            <th>
-                Source
-            </th>
-
-            <th>
-                Destination
-            </th>
-
-            <th>
-                Status
-            </th>
-
-            <th>
-                Actions
-            </th>
-
-        </tr>
-
-    </thead>
-
-
-    <tbody>
-
-
-        {% for trip in trips %}
-
-
-        <tr>
-
-
-            <td>
-                {{ trip.vehicle.vehicle_number }}
-            </td>
-
-
-            <td>
-                {{ trip.driver.name }}
-            </td>
-
-
-            <td>
-                {{ trip.source }}
-            </td>
-
-
-            <td>
-                {{ trip.destination }}
-            </td>
-
-
-            <td>
-                {{ trip.status }}
-            </td>
-
-
-            <td>
-
-                <a href="/trips/{{ trip.id }}">
-                    Details
-                </a>
-
-
-            </td>
-
-
-        </tr>
-
-
-        {% endfor %}
-
-
-    </tbody>
-
-
-</table>
-
-
+<div class="table-wrapper">
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Vehicle</th>
+                <th>Driver</th>
+                <th>Route</th>
+                <th>Cargo (kg)</th>
+                <th>Distance (km)</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for trip in trips %}
+            <tr>
+                <td><strong>#{{ trip.id }}</strong></td>
+                <td>{{ trip.vehicle.vehicle_number if trip.vehicle else trip.vehicle_id }}</td>
+                <td>{{ trip.driver.name if trip.driver else trip.driver_id }}</td>
+                <td>{{ trip.source }} &rarr; {{ trip.destination }}</td>
+                <td>{{ "%.1f"|format(trip.cargo_weight or 0) }}</td>
+                <td>{{ "%.1f"|format(trip.actual_distance if trip.actual_distance is not none else (trip.distance or 0)) }}</td>
+                <td>
+                    <span class="badge {% if trip.status == 'Completed' %}badge-green{% elif trip.status in ('Running', 'Dispatched') %}badge-blue{% elif trip.status in ('Scheduled', 'Draft') %}badge-yellow{% else %}badge-gray{% endif %}">
+                        {{ trip.status }}
+                    </span>
+                </td>
+                <td class="actions-cell">
+                    <a href="/trips/{{ trip.id }}" class="btn btn-sm btn-secondary">Details</a>
+                    {% if trip.status in ("Scheduled", "Draft") %}
+                    <form method="post" action="/trips/{{ trip.id }}/dispatch" class="inline-form">
+                        <button type="submit" class="btn btn-sm btn-success">Dispatch</button>
+                    </form>
+                    {% endif %}
+                    {% if user and user.role in ("Admin", "Manager") and trip.status not in ("Running", "Dispatched") %}
+                    <form method="post" action="/trips/{{ trip.id }}/delete" class="inline-form" data-confirm="Delete trip #{{ trip.id }}?">
+                        <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8">No trips found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
 {% endblock %}

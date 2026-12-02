@@ -1,119 +1,98 @@
 {% extends "base.html" %}
 
-{% block title %}
-Maintenance - TransitOps
-{% endblock %}
-
+{% block title %}Maintenance - TransitOps{% endblock %}
 
 {% block content %}
-
-
 <div class="page-header">
-
-
-    <h1>
-        Maintenance
-    </h1>
-
-
-    <a href="/maintenance/create">
-        Add Maintenance
-    </a>
-
-
+    <h1>Maintenance &amp; Service Alerts</h1>
+    <a href="/maintenance/create" class="btn">+ Schedule / Log Service</a>
 </div>
 
+<div class="cards">
+    <div class="card">
+        <h3>Pending / In Progress</h3>
+        <div class="stat-value">{{ alerts.pending|length }}</div>
+    </div>
+    <div class="card">
+        <h3>Overdue Alerts</h3>
+        <div class="stat-value">{{ alerts.overdue|length }}</div>
+    </div>
+    <div class="card">
+        <h3>Upcoming (30 Days)</h3>
+        <div class="stat-value">{{ alerts.upcoming|length }}</div>
+    </div>
+</div>
 
+{% if alerts.overdue %}
+<div class="alert alert-error">
+    <strong>Overdue Services:</strong>
+    {% for item in alerts.overdue %}
+    {{ item.vehicle.vehicle_number if item.vehicle else item.vehicle_id }} (due {{ item.next_service_date }}){% if not loop.last %}, {% endif %}
+    {% endfor %}
+</div>
+{% endif %}
 
-<table>
+{% if alerts.upcoming %}
+<div class="alert alert-warning">
+    <strong>Upcoming Services (next 30 days):</strong>
+    {% for item in alerts.upcoming %}
+    {{ item.vehicle.vehicle_number if item.vehicle else item.vehicle_id }} (due {{ item.next_service_date }}){% if not loop.last %}, {% endif %}
+    {% endfor %}
+</div>
+{% endif %}
 
-
-    <thead>
-
-
-        <tr>
-
-            <th>
-                Vehicle
-            </th>
-
-            <th>
-                Description
-            </th>
-
-            <th>
-                Service Date
-            </th>
-
-            <th>
-                Next Service
-            </th>
-
-            <th>
-                Cost
-            </th>
-
-            <th>
-                Status
-            </th>
-
-
-        </tr>
-
-
-    </thead>
-
-
-
-    <tbody>
-
-
-        {% for item in maintenance %}
-
-
-        <tr>
-
-
-            <td>
-                {{ item.vehicle.vehicle_number }}
-            </td>
-
-
-            <td>
-                {{ item.description }}
-            </td>
-
-
-            <td>
-                {{ item.service_date }}
-            </td>
-
-
-            <td>
-                {{ item.next_service_date }}
-            </td>
-
-
-            <td>
-                ₹ {{ item.cost }}
-            </td>
-
-
-            <td>
-                {{ item.status }}
-            </td>
-
-
-        </tr>
-
-
-        {% endfor %}
-
-
-    </tbody>
-
-
-</table>
-
-
+<div class="table-wrapper">
+    <table>
+        <thead>
+            <tr>
+                <th>Vehicle</th>
+                <th>Service Type</th>
+                <th>Description</th>
+                <th>Service Date</th>
+                <th>Next Service</th>
+                <th>Cost</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in maintenance %}
+            <tr>
+                <td><strong>{{ item.vehicle.vehicle_number if item.vehicle else item.vehicle_id }}</strong></td>
+                <td>{{ item.service_type or "Routine Service" }}</td>
+                <td>{{ item.description or "-" }}</td>
+                <td>{{ item.service_date or "-" }}</td>
+                <td>
+                    {% if item.next_service_date %}
+                        {{ item.next_service_date }}
+                        {% if item.next_service_date < today %}
+                        <span class="badge badge-red">Overdue</span>
+                        {% endif %}
+                    {% else %}-{% endif %}
+                </td>
+                <td>₹ {{ "%.2f"|format(item.cost or 0) }}</td>
+                <td>
+                    <span class="badge {% if item.status == 'Completed' %}badge-green{% elif item.status == 'In Progress' %}badge-blue{% else %}badge-yellow{% endif %}">
+                        {{ item.status }}
+                    </span>
+                </td>
+                <td class="actions-cell">
+                    {% if item.status != "Completed" %}
+                    <form method="post" action="/maintenance/{{ item.id }}/complete" class="inline-form">
+                        <button type="submit" class="btn btn-sm btn-success">Mark Completed</button>
+                    </form>
+                    {% endif %}
+                    {% if user and user.role in ("Admin", "Manager") %}
+                    <form method="post" action="/maintenance/{{ item.id }}/delete" class="inline-form" data-confirm="Delete this maintenance record?">
+                        <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8">No maintenance records found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
 {% endblock %}

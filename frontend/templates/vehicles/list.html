@@ -1,101 +1,68 @@
 {% extends "base.html" %}
 
-{% block title %}
-Vehicles - TransitOps
-{% endblock %}
-
+{% block title %}Vehicles - TransitOps{% endblock %}
 
 {% block content %}
-
 <div class="page-header">
-
-    <h1>
-        Vehicles
-    </h1>
-
-    <a href="/vehicles/add">
-        Add Vehicle
-    </a>
-
+    <h1>Vehicles</h1>
+    {% if user and user.role in ("Admin", "Manager") %}
+    <a href="/vehicles/add" class="btn">+ Add Vehicle</a>
+    {% endif %}
 </div>
 
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
 
-<table>
+<div class="filter-bar">
+    {% for s in ["All", "Available", "On Trip", "Maintenance", "Inactive"] %}
+    <a href="/vehicles{% if s != 'All' %}?status={{ s }}{% endif %}" class="filter-chip {% if selected_status == s %}active{% endif %}">{{ s }}</a>
+    {% endfor %}
+</div>
 
-    <thead>
-
-        <tr>
-
-            <th>
-                Vehicle Number
-            </th>
-
-            <th>
-                Type
-            </th>
-
-            <th>
-                Model
-            </th>
-
-            <th>
-                Status
-            </th>
-
-            <th>
-                Actions
-            </th>
-
-        </tr>
-
-    </thead>
-
-
-    <tbody>
-
-        {% for vehicle in vehicles %}
-
-        <tr>
-
-            <td>
-                {{ vehicle.vehicle_number }}
-            </td>
-
-            <td>
-                {{ vehicle.vehicle_type }}
-            </td>
-
-            <td>
-                {{ vehicle.model }}
-            </td>
-
-            <td>
-                {{ vehicle.status }}
-            </td>
-
-            <td>
-
-                <a href="/vehicles/{{ vehicle.id }}/edit">
-                    Edit
-                </a>
-
-                <form method="post" action="/vehicles/{{ vehicle.id }}/delete">
-
-                    <button type="submit">
-                        Delete
-                    </button>
-
-                </form>
-
-            </td>
-
-        </tr>
-
-        {% endfor %}
-
-    </tbody>
-
-</table>
-
-
+<div class="table-wrapper">
+    <table>
+        <thead>
+            <tr>
+                <th>Vehicle Number</th>
+                <th>Type</th>
+                <th>Model / Year</th>
+                <th>Capacity (kg)</th>
+                <th>Odometer (km)</th>
+                <th>Acquisition Cost</th>
+                <th>Status</th>
+                {% if user and user.role in ("Admin", "Manager") %}
+                <th>Actions</th>
+                {% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for vehicle in vehicles %}
+            <tr>
+                <td><strong>{{ vehicle.vehicle_number }}</strong></td>
+                <td>{{ vehicle.vehicle_type }}</td>
+                <td>{{ vehicle.model or "-" }} {% if vehicle.year %}({{ vehicle.year }}){% endif %}</td>
+                <td>{{ vehicle.capacity if vehicle.capacity is not none else "-" }}</td>
+                <td>{{ "%.1f"|format(vehicle.odometer or 0) }}</td>
+                <td>₹ {{ "%.2f"|format(vehicle.acquisition_cost or 0) }}</td>
+                <td>
+                    <span class="badge {% if vehicle.status == 'Available' %}badge-green{% elif vehicle.status == 'On Trip' %}badge-blue{% elif vehicle.status == 'Maintenance' %}badge-yellow{% else %}badge-gray{% endif %}">
+                        {{ vehicle.status }}
+                    </span>
+                </td>
+                {% if user and user.role in ("Admin", "Manager") %}
+                <td class="actions-cell">
+                    <a href="/vehicles/{{ vehicle.id }}/edit" class="btn btn-sm btn-secondary">Edit</a>
+                    <form method="post" action="/vehicles/{{ vehicle.id }}/delete" class="inline-form" data-confirm="Delete vehicle {{ vehicle.vehicle_number }}?">
+                        <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                    </form>
+                </td>
+                {% endif %}
+            </tr>
+            {% else %}
+            <tr><td colspan="8">No vehicles found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
 {% endblock %}

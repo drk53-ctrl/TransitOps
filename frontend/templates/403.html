@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}Access Denied - TransitOps{% endblock %}
+
+{% block content %}
+<div class="error-page">
+    <h1>403</h1>
+    <h2>Access Denied</h2>
+    <p>{{ message or "You do not have permission to access this resource." }}</p>
+    <a href="/dashboard" class="btn">Back to Dashboard</a>
+</div>
+{% endblock %}

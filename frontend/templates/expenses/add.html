@@ -1,78 +1,58 @@
 {% extends "base.html" %}
 
-{% block title %}
-Add Expense - TransitOps
-{% endblock %}
-
+{% block title %}Add Expense - TransitOps{% endblock %}
 
 {% block content %}
+<div class="page-header">
+    <h1>Add Operational Expense</h1>
+    <a href="/expenses" class="btn btn-secondary">Back to Expenses</a>
+</div>
 
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
 
-<h1>
-    Add Expense
-</h1>
+<form method="post" action="/expenses/add" class="card-form">
+    <div class="form-grid">
+        <div>
+            <label>Category *</label>
+            <select name="category" required>
+                <option value="Tolls">Tolls</option>
+                <option value="Repairs">Repairs</option>
+                <option value="Maintenance">Maintenance</option>
+                <option value="Fuel">Fuel</option>
+                <option value="Insurance">Insurance</option>
+                <option value="Other">Other</option>
+            </select>
+        </div>
 
+        <div>
+            <label>Vehicle (Optional)</label>
+            <select name="vehicle_id">
+                <option value="">-- Fleet-wide / None --</option>
+                {% for vehicle in vehicles %}
+                <option value="{{ vehicle.id }}">{{ vehicle.vehicle_number }}</option>
+                {% endfor %}
+            </select>
+        </div>
 
+        <div>
+            <label>Amount (₹) *</label>
+            <input type="number" step="0.01" min="0" name="amount" required>
+        </div>
 
-<form method="post" action="/expenses/add">
+        <div>
+            <label>Date</label>
+            <input type="date" name="date" value="{{ today }}">
+        </div>
+    </div>
 
+    <label>Description</label>
+    <textarea name="description" rows="3" placeholder="Toll plaza, repair invoice, permit fee, etc."></textarea>
 
-    <label>
-        Category
-    </label>
-
-
-    <input
-        type="text"
-        name="category"
-        required
-    >
-
-
-
-    <label>
-        Description
-    </label>
-
-
-    <textarea
-        name="description">
-    </textarea>
-
-
-
-    <label>
-        Amount
-    </label>
-
-
-    <input
-        type="number"
-        step="0.01"
-        name="amount"
-        required
-    >
-
-
-
-    <label>
-        Date
-    </label>
-
-
-    <input
-        type="date"
-        name="x_date"
-    >
-
-
-
-    <button type="submit">
-        Save Expense
-    </button>
-
-
+    <div class="form-actions">
+        <button type="submit">Save Expense</button>
+        <a href="/expenses" class="btn btn-secondary">Cancel</a>
+    </div>
 </form>
-
-
 {% endblock %}

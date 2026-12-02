@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}User Management - TransitOps{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>User Management (RBAC)</h1>
+</div>
+
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+{% if success %}
+<div class="alert alert-success">{{ success }}</div>
+{% endif %}
+
+<form method="post" action="/users/create" class="card-form" style="margin-bottom:24px;">
+    <h2>Create New User</h2>
+    <div class="form-grid">
+        <div>
+            <label>Full Name</label>
+            <input type="text" name="full_name" placeholder="Optional">
+        </div>
+        <div>
+            <label>Email *</label>
+            <input type="email" name="email" required>
+        </div>
+        <div>
+            <label>Password *</label>
+            <input type="password" name="password" minlength="4" required>
+        </div>
+        <div>
+            <label>Role *</label>
+            <select name="role">
+                {% for r in roles %}
+                <option value="{{ r }}">{{ r }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+    <div class="form-actions">
+        <button type="submit">Create User</button>
+    </div>
+</form>
+
+<div class="table-wrapper">
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role &amp; Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for u in users %}
+            <tr>
+                <td>#{{ u.id }}</td>
+                <td>{{ u.full_name or "-" }}</td>
+                <td><strong>{{ u.email }}</strong></td>
+                <td>
+                    <form method="post" action="/users/{{ u.id }}/role" class="inline-form" style="display:flex;gap:8px;align-items:center;">
+                        <select name="role" style="width:auto;padding:5px 8px;">
+                            {% for r in roles %}
+                            <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ r }}</option>
+                            {% endfor %}
+                        </select>
+                        <select name="is_active" style="width:auto;padding:5px 8px;">
+                            <option value="1" {% if u.is_active %}selected{% endif %}>Active</option>
+                            <option value="0" {% if not u.is_active %}selected{% endif %}>Inactive</option>
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-secondary">Save</button>
+                    </form>
+                </td>
+                <td class="actions-cell">
+                    {% if u.id != user.id %}
+                    <form method="post" action="/users/{{ u.id }}/delete" class="inline-form" data-confirm="Delete user {{ u.email }}?">
+                        <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                    </form>
+                    {% else %}
+                    <span class="badge badge-blue">Current User</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

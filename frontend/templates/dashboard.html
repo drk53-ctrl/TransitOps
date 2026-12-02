@@ -1,78 +1,161 @@
 {% extends "base.html" %}
 
-
-{% block title %}
-Dashboard - TransitOps
-{% endblock %}
-
+{% block title %}Dashboard - TransitOps{% endblock %}
 
 {% block content %}
-
-
-<h1>
-Dashboard
-</h1>
-
+<div class="page-header">
+    <h1>Operations Dashboard</h1>
+    <div class="actions-cell">
+        <a href="/trips/create" class="btn">+ Dispatch Trip</a>
+        <a href="/reports" class="btn btn-secondary">View Analytics</a>
+    </div>
+</div>
 
 <div class="cards">
-
-
-<div class="card">
-
-<h3>
-Total Vehicles
-</h3>
-
-<p>
-0
-</p>
-
+    <div class="card">
+        <h3>Total Vehicles</h3>
+        <div class="stat-value" id="kpi-total-vehicles">{{ summary.total_vehicles }}</div>
+        <div class="stat-sub">{{ summary.available_vehicles }} available · {{ summary.maintenance_vehicles }} in maintenance</div>
+    </div>
+    <div class="card">
+        <h3>Fleet Utilization</h3>
+        <div class="stat-value" id="kpi-utilization">{{ summary.utilization_rate }}%</div>
+        <div class="stat-sub">{{ summary.on_trip_vehicles }} vehicles currently on trip</div>
+    </div>
+    <div class="card">
+        <h3>Drivers Available</h3>
+        <div class="stat-value" id="kpi-drivers">{{ summary.available_drivers }} / {{ summary.total_drivers }}</div>
+        <div class="stat-sub">{{ summary.expired_licenses_count }} expired · {{ summary.expiring_licenses_count }} expiring soon</div>
+    </div>
+    <div class="card">
+        <h3>Active Trips</h3>
+        <div class="stat-value" id="kpi-active-trips">{{ summary.active_trips }}</div>
+        <div class="stat-sub">{{ summary.scheduled_trips }} scheduled · {{ summary.completed_trips }} completed</div>
+    </div>
+    <div class="card">
+        <h3>Maintenance Alerts</h3>
+        <div class="stat-value" id="kpi-maintenance">{{ summary.pending_maintenance }}</div>
+        <div class="stat-sub">{{ summary.overdue_maintenance }} overdue service alerts</div>
+    </div>
+    <div class="card">
+        <h3>Total Operational Cost</h3>
+        <div class="stat-value" id="kpi-expenses">₹ {{ "%.2f"|format(summary.total_expenses) }}</div>
+        <div class="stat-sub">Revenue: ₹ {{ "%.2f"|format(summary.total_revenue) }}</div>
+    </div>
 </div>
 
+{% if expired_license_drivers %}
+<div class="alert alert-error">
+    <strong>License Alert:</strong> {{ expired_license_drivers|length }} driver(s) have expired licenses and are blocked from dispatch:
+    {% for d in expired_license_drivers %}{{ d.name }}{% if not loop.last %}, {% endif %}{% endfor %}.
+</div>
+{% endif %}
 
+{% if summary.overdue_maintenance > 0 %}
+<div class="alert alert-warning">
+    <strong>Maintenance Alert:</strong> {{ summary.overdue_maintenance }} maintenance schedule(s) are overdue. <a href="/maintenance">Review Maintenance</a>
+</div>
+{% endif %}
 
-<div class="card">
+<div class="grid-2">
+    <div class="panel">
+        <h2>Recent Trips</h2>
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Vehicle</th>
+                        <th>Driver</th>
+                        <th>Route</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for trip in recent_trips %}
+                    <tr>
+                        <td><a href="/trips/{{ trip.id }}">#{{ trip.id }}</a></td>
+                        <td>{{ trip.vehicle.vehicle_number if trip.vehicle else trip.vehicle_id }}</td>
+                        <td>{{ trip.driver.name if trip.driver else trip.driver_id }}</td>
+                        <td>{{ trip.source }} &rarr; {{ trip.destination }}</td>
+                        <td>
+                            <span class="badge {% if trip.status == 'Completed' %}badge-green{% elif trip.status in ('Running', 'Dispatched') %}badge-blue{% elif trip.status == 'Scheduled' %}badge-yellow{% else %}badge-gray{% endif %}">
+                                {{ trip.status }}
+                            </span>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="5">No trips recorded yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
 
-<h3>
-Total Drivers
-</h3>
-
-<p>
-0
-</p>
-
+    <div class="panel">
+        <h2>Operational Expense Breakdown</h2>
+        <div class="chart-container" style="box-shadow:none;padding:0;">
+            <canvas id="dashExpenseChart" height="190"></canvas>
+        </div>
+    </div>
 </div>
 
-
-
-<div class="card">
-
-<h3>
-Active Trips
-</h3>
-
-<p>
-0
-</p>
-
+<div class="panel" style="margin-top:20px;">
+    <h2>Upcoming &amp; Pending Maintenance</h2>
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th>
+                    <th>Type</th>
+                    <th>Description</th>
+                    <th>Next Service</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in upcoming_maintenance %}
+                <tr>
+                    <td>{{ item.vehicle.vehicle_number if item.vehicle else item.vehicle_id }}</td>
+                    <td>{{ item.service_type }}</td>
+                    <td>{{ item.description or "-" }}</td>
+                    <td>{{ item.next_service_date or "-" }}</td>
+                    <td>
+                        <span class="badge {% if item.status == 'Completed' %}badge-green{% else %}badge-yellow{% endif %}">{{ item.status }}</span>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5">No pending or upcoming maintenance alerts.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
 
-
-
-<div class="card">
-
-<h3>
-Maintenance Due
-</h3>
-
-<p>
-0
-</p>
-
-</div>
-
-
-</div>
-
-
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+(function () {
+    const ctx = document.getElementById("dashExpenseChart");
+    if (!ctx || typeof Chart === "undefined") return;
+    new Chart(ctx, {
+        type: "doughnut",
+        data: {
+            labels: ["Fuel", "Maintenance", "Tolls", "Other"],
+            datasets: [{
+                data: [
+                    Number("{{ expense_breakdown.fuel_expense }}"),
+                    Number("{{ expense_breakdown.maintenance_expense }}"),
+                    Number("{{ expense_breakdown.toll_expense }}"),
+                    Number("{{ expense_breakdown.other_expense }}")
+                ],
+                backgroundColor: ["#2563eb", "#f59e0b", "#10b981", "#64748b"]
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: "bottom" } }
+        }
+    });
+})();
+</script>
 {% endblock %}
