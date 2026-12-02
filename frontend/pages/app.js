@@ -11,7 +11,7 @@
         if (cfg && cfg !== "__BACKEND_API_URL__") {
             return cfg.replace(/\/+$/, "");
         }
-        return (localStorage.getItem("transitops_api_url") || "http://127.0.0.1:8000").replace(/\/+$/, "");
+        return "http://127.0.0.1:8000";
     }
 
     function esc(val) {
@@ -82,7 +82,6 @@
     }
 
     async function initSession() {
-        document.getElementById("api-url-input").value = getApiBaseUrl();
         if (!state.token) {
             logout();
             return;
@@ -648,7 +647,6 @@
                 <p><strong>Name:</strong> ${esc(state.user.full_name || "Not set")}</p>
                 <p><strong>Email:</strong> ${esc(state.user.email)}</p>
                 <p><strong>Role:</strong> <span class="badge badge-blue">${esc(state.user.role)}</span></p>
-                <p><strong>Connected Backend API:</strong> <code>${esc(getApiBaseUrl())}</code></p>
             </div>
         `;
     }
@@ -664,14 +662,6 @@
         document.getElementById("auth-subtitle").textContent = isLogin ? "Create a TransitOps account" : "Sign in to manage fleet operations";
         e.target.textContent = isLogin ? "Already have an account? Login" : "Create an account";
         showAlert("auth-alert", "");
-    };
-
-    document.getElementById("save-api-url-btn").onclick = () => {
-        const val = document.getElementById("api-url-input").value.trim().replace(/\/+$/, "");
-        if (val) {
-            localStorage.setItem("transitops_api_url", val);
-            showAlert("auth-alert", `Backend API URL saved: ${val}`, "success");
-        }
     };
 
     document.getElementById("login-form").onsubmit = async (e) => {
