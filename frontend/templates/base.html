@@ -1,104 +1,51 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>
-        {% block title %}
-        TransitOps
-        {% endblock %}
-    </title>
-
+    <title>{% block title %}TransitOps{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
-
 </head>
-
 <body>
-
     <div class="layout">
-
         <aside class="sidebar">
-
-            <h2>
-                TransitOps
-            </h2>
-
+            <h2>TransitOps</h2>
             <nav>
-
-                <a href="/dashboard">
-                    Dashboard
-                </a>
-
-                <a href="/vehicles">
-                    Vehicles
-                </a>
-
-                <a href="/drivers">
-                    Drivers
-                </a>
-
-                <a href="/trips">
-                    Trips
-                </a>
-
-                <a href="/maintenance">
-                    Maintenance
-                </a>
-
-                <a href="/fuel">
-                    Fuel
-                </a>
-
-                <a href="/expenses">
-                    Expenses
-                </a>
-
-                <a href="/reports">
-                    Reports
-                </a>
-
-                <a href="/profile">
-                    Profile
-                </a>
-
+                <a href="/dashboard">Dashboard</a>
+                <a href="/vehicles">Vehicles</a>
+                <a href="/drivers">Drivers</a>
+                <a href="/trips">Trips</a>
+                <a href="/maintenance">Maintenance</a>
+                <a href="/fuel">Fuel</a>
+                <a href="/expenses">Expenses</a>
+                <a href="/reports">Reports &amp; Analytics</a>
+                {% if user and user.role == "Admin" %}
+                <a href="/users">User Management</a>
+                {% endif %}
+                <a href="/profile">Profile</a>
             </nav>
-
         </aside>
 
-
         <main class="content">
-
             <header class="navbar">
-
-                <h3>
-                    Fleet Management System
-                </h3>
-
-                <a href="/logout">
-                    Logout
-                </a>
-
+                <h3>Fleet &amp; Transport Operations</h3>
+                <div class="navbar-right">
+                    {% if user %}
+                    <span>
+                        <strong>{{ user.full_name or user.email }}</strong>
+                        <span class="badge badge-blue">{{ user.role }}</span>
+                    </span>
+                    {% endif %}
+                    <a href="/logout" class="logout-btn">Logout</a>
+                </div>
             </header>
 
-
             <section>
-
-                {% block content %}
-
-                {% endblock %}
-
+                {% block content %}{% endblock %}
             </section>
-
-
         </main>
-
     </div>
 
-
-    <script src="/static/js/main.js"></script>
-
+    <script src="{{ url_for('static', path='js/main.js') }}"></script>
 </body>
-
 </html>

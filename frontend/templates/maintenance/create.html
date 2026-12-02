@@ -1,121 +1,72 @@
 {% extends "base.html" %}
 
-{% block title %}
-Add Maintenance - TransitOps
-{% endblock %}
-
+{% block title %}Add Maintenance - TransitOps{% endblock %}
 
 {% block content %}
+<div class="page-header">
+    <h1>Schedule / Log Maintenance</h1>
+    <a href="/maintenance" class="btn btn-secondary">Back to Maintenance</a>
+</div>
 
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
 
-<h1>
-    Add Maintenance
-</h1>
+<form method="post" action="/maintenance/create" class="card-form">
+    <div class="form-grid">
+        <div>
+            <label>Vehicle *</label>
+            <select name="vehicle_id" required>
+                {% for vehicle in vehicles %}
+                <option value="{{ vehicle.id }}">
+                    {{ vehicle.vehicle_number }} ({{ vehicle.status }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
 
+        <div>
+            <label>Service Type</label>
+            <select name="service_type">
+                <option value="Routine Service">Routine Service</option>
+                <option value="Repair">Repair</option>
+                <option value="Inspection">Safety Inspection</option>
+                <option value="Tire / Brake">Tire / Brake</option>
+                <option value="Engine">Engine / Transmission</option>
+            </select>
+        </div>
 
+        <div>
+            <label>Service Date</label>
+            <input type="date" name="service_date" value="{{ today }}">
+        </div>
 
-<form method="post" action="/maintenance/create">
+        <div>
+            <label>Next Service Date</label>
+            <input type="date" name="next_service_date">
+        </div>
 
+        <div>
+            <label>Estimated / Actual Cost (₹)</label>
+            <input type="number" step="0.01" min="0" name="cost" value="0">
+        </div>
 
-    <label>
-        Vehicle
-    </label>
+        <div>
+            <label>Status</label>
+            <select name="status">
+                <option value="Pending">Pending (Locks Vehicle for Maintenance)</option>
+                <option value="In Progress">In Progress (Locks Vehicle for Maintenance)</option>
+                <option value="Completed">Completed (Historical Log)</option>
+            </select>
+        </div>
+    </div>
 
+    <label>Description</label>
+    <textarea name="description" rows="3" placeholder="Details of repair or scheduled servicing"></textarea>
 
-    <select name="vehicle_id">
-
-
-        {% for vehicle in vehicles %}
-
-
-        <option value="{{ vehicle.id }}">
-
-            {{ vehicle.vehicle_number }}
-
-        </option>
-
-
-        {% endfor %}
-
-
-    </select>
-
-
-
-    <label>
-        Description
-    </label>
-
-
-    <textarea name="description"></textarea>
-
-
-
-    <label>
-        Service Date
-    </label>
-
-
-    <input
-        type="date"
-        name="service_date"
-    >
-
-
-
-    <label>
-        Next Service Date
-    </label>
-
-
-    <input
-        type="date"
-        name="next_service_date"
-    >
-
-
-
-    <label>
-        Cost
-    </label>
-
-
-    <input
-        type="number"
-        step="0.01"
-        name="cost"
-    >
-
-
-
-    <label>
-        Status
-    </label>
-
-
-    <select name="status">
-
-
-        <option value="Pending">
-            Pending
-        </option>
-
-
-        <option value="Completed">
-            Completed
-        </option>
-
-
-    </select>
-
-
-
-    <button type="submit">
-        Save Maintenance
-    </button>
-
-
+    <div class="form-actions">
+        <button type="submit">Save Maintenance</button>
+        <a href="/maintenance" class="btn btn-secondary">Cancel</a>
+    </div>
 </form>
-
-
 {% endblock %}

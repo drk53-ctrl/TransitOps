@@ -1,106 +1,67 @@
 {% extends "base.html" %}
 
-{% block title %}
-Edit Driver - TransitOps
-{% endblock %}
-
+{% block title %}Edit Driver - TransitOps{% endblock %}
 
 {% block content %}
+<div class="page-header">
+    <h1>Edit Driver</h1>
+    <a href="/drivers" class="btn btn-secondary">Back to Drivers</a>
+</div>
 
-<h1>
-    Edit Driver
-</h1>
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
 
+<form method="post" action="/drivers/{{ driver.id }}/edit" class="card-form">
+    <div class="form-grid">
+        <div>
+            <label>Full Name *</label>
+            <input type="text" name="name" value="{{ driver.name }}" required>
+        </div>
+        <div>
+            <label>Phone</label>
+            <input type="text" name="phone" value="{{ driver.phone or '' }}">
+        </div>
+        <div>
+            <label>License Number *</label>
+            <input type="text" name="license_number" value="{{ driver.license_number }}" required>
+        </div>
+        <div>
+            <label>License Category</label>
+            <select name="license_category">
+                {% for cat in ["Commercial", "Light Vehicle", "Hazmat"] %}
+                <option value="{{ cat }}" {% if driver.license_category == cat %}selected{% endif %}>{{ cat }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label>License Expiry Date</label>
+            <input type="date" name="license_expiry" value="{{ driver.license_expiry or '' }}">
+        </div>
+        <div>
+            <label>Safety Score (0 - 100)</label>
+            <input type="number" min="0" max="100" step="1" name="safety_score" value="{{ driver.safety_score if driver.safety_score is not none else 100 }}">
+        </div>
+        <div>
+            <label>Incident Count</label>
+            <input type="number" min="0" name="incident_count" value="{{ driver.incident_count or 0 }}">
+        </div>
+        <div>
+            <label>Status</label>
+            <select name="status">
+                {% for s in ["Available", "On Trip", "Inactive"] %}
+                <option value="{{ s }}" {% if driver.status == s %}selected{% endif %}>{{ s }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
 
-<form method="post" action="/drivers/{{ driver.id }}/edit">
+    <label>Safety Notes / Record</label>
+    <textarea name="safety_notes" rows="3">{{ driver.safety_notes or '' }}</textarea>
 
-
-    <label>
-        Name
-    </label>
-
-    <input
-        type="text"
-        name="name"
-        value="{{ driver.name }}"
-        required
-    >
-
-
-    <label>
-        Phone
-    </label>
-
-    <input
-        type="text"
-        name="phone"
-        value="{{ driver.phone }}"
-    >
-
-
-    <label>
-        License Number
-    </label>
-
-    <input
-        type="text"
-        name="license_number"
-        value="{{ driver.license_number }}"
-        required
-    >
-
-
-    <label>
-        License Expiry
-    </label>
-
-    <input
-        type="date"
-        name="license_expiry"
-        value="{{ driver.license_expiry }}"
-    >
-
-
-    <label>
-        Status
-    </label>
-
-    <select name="status">
-
-
-        <option value="Available"
-        {% if driver.status == "Available" %}
-        selected
-        {% endif %}>
-            Available
-        </option>
-
-
-        <option value="On Trip"
-        {% if driver.status == "On Trip" %}
-        selected
-        {% endif %}>
-            On Trip
-        </option>
-
-
-        <option value="Inactive"
-        {% if driver.status == "Inactive" %}
-        selected
-        {% endif %}>
-            Inactive
-        </option>
-
-
-    </select>
-
-
-    <button type="submit">
-        Update Driver
-    </button>
-
-
+    <div class="form-actions">
+        <button type="submit">Update Driver</button>
+        <a href="/drivers" class="btn btn-secondary">Cancel</a>
+    </div>
 </form>
-
-
 {% endblock %}

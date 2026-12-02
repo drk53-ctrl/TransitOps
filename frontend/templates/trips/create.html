@@ -1,117 +1,96 @@
 {% extends "base.html" %}
 
-{% block title %}
-Create Trip - TransitOps
-{% endblock %}
-
+{% block title %}Create Trip - TransitOps{% endblock %}
 
 {% block content %}
+<div class="page-header">
+    <h1>Create / Schedule Trip</h1>
+    <a href="/trips" class="btn btn-secondary">Back to Trips</a>
+</div>
 
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
 
-<h1>
-    Create Trip
-</h1>
+<form method="post" action="/trips/create" class="card-form">
+    <div class="form-grid">
+        <div>
+            <label>Vehicle *</label>
+            <select name="vehicle_id" required>
+                {% for vehicle in vehicles %}
+                <option value="{{ vehicle.id }}">
+                    {{ vehicle.vehicle_number }} ({{ vehicle.vehicle_type }} · Cap: {{ vehicle.capacity if vehicle.capacity is not none else 'N/A' }} kg · {{ vehicle.status }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
 
+        <div>
+            <label>Driver *</label>
+            <select name="driver_id" required>
+                {% for driver in drivers %}
+                <option value="{{ driver.id }}">
+                    {{ driver.name }} (Exp: {{ driver.license_expiry or 'None' }} · {{ driver.status }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
 
+        <div>
+            <label>Source *</label>
+            <input type="text" name="source" placeholder="Origin city / hub" required>
+        </div>
 
-<form method="post" action="/trips/create">
+        <div>
+            <label>Destination *</label>
+            <input type="text" name="destination" placeholder="Destination city / hub" required>
+        </div>
 
+        <div>
+            <label>Cargo Weight (kg)</label>
+            <input type="number" step="0.1" min="0" name="cargo_weight" value="0">
+        </div>
 
-    <label>
-        Vehicle
-    </label>
+        <div>
+            <label>Planned Distance (km)</label>
+            <input type="number" step="0.1" min="0" name="distance" value="0">
+        </div>
 
+        <div>
+            <label>Dispatch Mode</label>
+            <select name="status">
+                <option value="Running">Dispatch Immediately (Running)</option>
+                <option value="Scheduled">Schedule for Later (Scheduled)</option>
+            </select>
+        </div>
 
-    <select name="vehicle_id">
+        <div>
+            <label>Scheduled Start (optional)</label>
+            <input type="datetime-local" name="scheduled_start">
+        </div>
 
+        <div>
+            <label>Scheduled End (optional)</label>
+            <input type="datetime-local" name="scheduled_end">
+        </div>
 
-        {% for vehicle in vehicles %}
+        <div>
+            <label>Estimated Toll Cost (₹)</label>
+            <input type="number" step="0.01" min="0" name="toll_cost" value="0">
+        </div>
 
+        <div>
+            <label>Expected Freight Revenue (₹)</label>
+            <input type="number" step="0.01" min="0" name="revenue" value="0">
+        </div>
+    </div>
 
-        <option value="{{ vehicle.id }}">
+    <label>Trip Notes</label>
+    <textarea name="notes" rows="2" placeholder="Cargo description or route instructions"></textarea>
 
-            {{ vehicle.vehicle_number }}
-
-        </option>
-
-
-        {% endfor %}
-
-
-    </select>
-
-
-
-    <label>
-        Driver
-    </label>
-
-
-    <select name="driver_id">
-
-
-        {% for driver in drivers %}
-
-
-        <option value="{{ driver.id }}">
-
-            {{ driver.name }}
-
-        </option>
-
-
-        {% endfor %}
-
-
-    </select>
-
-
-
-    <label>
-        Source
-    </label>
-
-
-    <input
-        type="text"
-        name="source"
-        required
-    >
-
-
-
-    <label>
-        Destination
-    </label>
-
-
-    <input
-        type="text"
-        name="destination"
-        required
-    >
-
-
-
-    <label>
-        Distance
-    </label>
-
-
-    <input
-        type="number"
-        step="0.1"
-        name="distance"
-    >
-
-
-
-    <button type="submit">
-        Start Trip
-    </button>
-
-
+    <div class="form-actions">
+        <button type="submit">Submit Trip</button>
+        <a href="/trips" class="btn btn-secondary">Cancel</a>
+    </div>
 </form>
-
-
 {% endblock %}

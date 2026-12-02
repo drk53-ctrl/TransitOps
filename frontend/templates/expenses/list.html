@@ -1,110 +1,76 @@
 {% extends "base.html" %}
 
-{% block title %}
-Expenses - TransitOps
-{% endblock %}
-
+{% block title %}Expenses - TransitOps{% endblock %}
 
 {% block content %}
-
-
-
 <div class="page-header">
-
-
-    <h1>
-        Expenses
-    </h1>
-
-
-    <a href="/expenses/add">
-        Add Expense
-    </a>
-
-
+    <h1>Operational Expenses</h1>
+    <a href="/expenses/add" class="btn">+ Add Expense</a>
 </div>
 
+<div class="cards">
+    <div class="card">
+        <h3>Total Operational Cost</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(breakdown.total_expense) }}</div>
+    </div>
+    <div class="card">
+        <h3>Fuel</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(breakdown.fuel_expense) }}</div>
+    </div>
+    <div class="card">
+        <h3>Maintenance &amp; Repairs</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(breakdown.maintenance_expense) }}</div>
+    </div>
+    <div class="card">
+        <h3>Tolls</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(breakdown.toll_expense) }}</div>
+    </div>
+    <div class="card">
+        <h3>Other</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(breakdown.other_expense) }}</div>
+    </div>
+</div>
 
-
-<table>
-
-
-    <thead>
-
-
-        <tr>
-
-
-            <th>
-                Category
-            </th>
-
-
-            <th>
-                Description
-            </th>
-
-
-            <th>
-                Amount
-            </th>
-
-
-            <th>
-                Date
-            </th>
-
-
-        </tr>
-
-
-    </thead>
-
-
-
-    <tbody>
-
-
-
-        {% for expense in expenses %}
-
-
-
-        <tr>
-
-
-            <td>
-                {{ expense.category }}
-            </td>
-
-
-            <td>
-                {{ expense.description }}
-            </td>
-
-
-            <td>
-                ₹ {{ expense.amount }}
-            </td>
-
-
-            <td>
-                {{ expense.x_date }}
-            </td>
-
-
-        </tr>
-
-
-
-        {% endfor %}
-
-
-
-    </tbody>
-
-
-</table>
-
-
+<div class="table-wrapper">
+    <table>
+        <thead>
+            <tr>
+                <th>Category</th>
+                <th>Vehicle</th>
+                <th>Description</th>
+                <th>Amount</th>
+                <th>Date</th>
+                <th>Source</th>
+                {% if user and user.role in ("Admin", "Manager") %}
+                <th>Actions</th>
+                {% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for expense in expenses %}
+            <tr>
+                <td><span class="badge badge-blue">{{ expense.category }}</span></td>
+                <td>{{ expense.vehicle.vehicle_number if expense.vehicle else "-" }}</td>
+                <td>{{ expense.description or "-" }}</td>
+                <td><strong>₹ {{ "%.2f"|format(expense.amount) }}</strong></td>
+                <td>{{ expense.date }}</td>
+                <td>
+                    <span class="badge {% if expense.source_type == 'manual' %}badge-gray{% else %}badge-green{% endif %}">
+                        {{ expense.source_type or "manual" }}
+                    </span>
+                </td>
+                {% if user and user.role in ("Admin", "Manager") %}
+                <td class="actions-cell">
+                    <form method="post" action="/expenses/{{ expense.id }}/delete" class="inline-form" data-confirm="Delete this expense record?">
+                        <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                    </form>
+                </td>
+                {% endif %}
+            </tr>
+            {% else %}
+            <tr><td colspan="7">No expenses recorded yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
 {% endblock %}

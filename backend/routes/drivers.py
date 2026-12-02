@@ -1,69 +1,109 @@
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from backend.auth import get_current_user, require_roles
 from backend.database import get_db
-from backend.model import Driver
-from backend.schemas import DriverCreate, DriverUpdate, DriverOut
+from backend.model import Driver, User
+from backend.schemas import DriverCreate, DriverOut, DriverUpdate
 
 router = APIRouter(
-    prefix="/drivers",
-    tags=["Drivers"]
+    prefix="/api/drivers",
+    tags=["Drivers"],
 )
 
 
 @router.get("", response_model=list[DriverOut])
 def get_drivers(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ):
+    return db.query(Driver).order_by(Driver.id.desc()).all()
 
-    return db.query(Driver).order_by(
-        Driver.id.desc()
-    ).all()
+
+@router.get("/status/available", response_model=list[DriverOut])
+def available_drivers(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return (
+        db.query(Driver)
+        .filter(
+            Driver.status == "Available",
+            Driver.license_expiry >= date.today(),
+        )
+        .all()
+    )
+
+
+@router.get("/status/on-trip", response_model=list[DriverOut])
+def busy_drivers(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return db.query(Driver).filter(Driver.status == "On Trip").all()
+
+
+@router.get("/license/expired", response_model=list[DriverOut])
+def expired_licenses(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    return (
+        db.query(Driver)
+        .filter((Driver.license_expiry < date.today()) | (Driver.license_expiry.is_(None)))
+        .all()
+    )
+
+
+@router.get("/license/expiring", response_model=list[DriverOut])
+def expiring_licenses(
+    days: int = 30,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    today = date.today()
+    limit = today + timedelta(days=days)
+    return (
+        db.query(Driver)
+        .filter(Driver.license_expiry >= today, Driver.license_expiry <= limit)
+        .all()
+    )
 
 
 @router.get("/{driver_id}", response_model=DriverOut)
 def get_driver(
     driver_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
 ):
-
-    driver = db.query(Driver).filter(
-        Driver.id == driver_id
-    ).first()
-
+    driver = db.query(Driver).filter(Driver.id == driver_id).first()
     if not driver:
-        raise HTTPException(
-            status_code=404,
-            detail="Driver not found"
-        )
-
+        raise HTTPException(status_code=404, detail="Driver not found")
     return driver
 
 
 @router.post("", response_model=DriverOut)
 def create_driver(
     data: DriverCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("Admin", "Manager")),
 ):
-
-    existing = db.query(Driver).filter(
-        Driver.license_number == data.license_number
-    ).first()
-
-    if existing:
-        raise HTTPException(
-            status_code=400,
-            detail="License number already exists."
-        )
-
-    driver = Driver(
-        **data.model_dump()
+    existing = (
+        db.query(Driver)
+        .filter(Driver.license_number == data.license_number.strip())
+        .first()
     )
+    if existing:
+        raise HTTPException(status_code=400, detail="License number already exists.")
 
+    payload = data.model_dump()
+    payload["license_number"] = payload["license_number"].strip()
+    driver = Driver(**payload)
     db.add(driver)
     db.commit()
     db.refresh(driver)
-
     return driver
 
 
@@ -71,124 +111,65 @@ def create_driver(
 def update_driver(
     driver_id: int,
     data: DriverUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("Admin", "Manager")),
 ):
-
-    driver = db.query(Driver).filter(
-        Driver.id == driver_id
-    ).first()
-
+    driver = db.query(Driver).filter(Driver.id == driver_id).first()
     if not driver:
-        raise HTTPException(
-            status_code=404,
-            detail="Driver not found"
-        )
+        raise HTTPException(status_code=404, detail="Driver not found")
 
-    values = data.model_dump(
-        exclude_unset=True
-    )
+    values = data.model_dump(exclude_unset=True)
+    if "license_number" in values and values["license_number"]:
+        clean_lic = values["license_number"].strip()
+        dup = (
+            db.query(Driver)
+            .filter(Driver.license_number == clean_lic, Driver.id != driver_id)
+            .first()
+        )
+        if dup:
+            raise HTTPException(status_code=400, detail="License number already exists.")
+        values["license_number"] = clean_lic
 
     for key, value in values.items():
         setattr(driver, key, value)
 
     db.commit()
     db.refresh(driver)
-
     return driver
-
-
-@router.delete("/{driver_id}")
-def delete_driver(
-    driver_id: int,
-    db: Session = Depends(get_db)
-):
-
-    driver = db.query(Driver).filter(
-        Driver.id == driver_id
-    ).first()
-
-    if not driver:
-        raise HTTPException(
-            status_code=404,
-            detail="Driver not found"
-        )
-
-    db.delete(driver)
-    db.commit()
-
-    return {
-        "message": "Driver deleted successfully."
-    }
-
-
-@router.get("/status/available")
-def available_drivers(
-    db: Session = Depends(get_db)
-):
-
-    return db.query(Driver).filter(
-        Driver.status == "Available"
-    ).all()
-
-
-@router.get("/status/on-trip")
-def busy_drivers(
-    db: Session = Depends(get_db)
-):
-
-    return db.query(Driver).filter(
-        Driver.status == "On Trip"
-    ).all()
 
 
 @router.put("/{driver_id}/status")
 def update_driver_status(
     driver_id: int,
     status: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("Admin", "Manager")),
 ):
-
-    driver = db.query(Driver).filter(
-        Driver.id == driver_id
-    ).first()
-
+    driver = db.query(Driver).filter(Driver.id == driver_id).first()
     if not driver:
-        raise HTTPException(
-            status_code=404,
-            detail="Driver not found"
-        )
+        raise HTTPException(status_code=404, detail="Driver not found")
 
     driver.status = status
-
     db.commit()
-
-    return {
-        "message": "Driver status updated successfully."
-    }
+    return {"message": "Driver status updated successfully."}
 
 
-@router.get("/license/expired")
-def expired_licenses(
-    db: Session = Depends(get_db)
+@router.delete("/{driver_id}")
+def delete_driver(
+    driver_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("Admin", "Manager")),
 ):
+    driver = db.query(Driver).filter(Driver.id == driver_id).first()
+    if not driver:
+        raise HTTPException(status_code=404, detail="Driver not found")
 
-    from datetime import date
+    if driver.status == "On Trip":
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete a driver who is currently On Trip.",
+        )
 
-    return db.query(Driver).filter(
-        Driver.license_expiry < date.today()
-    ).all()
-
-
-@router.get("/license/expiring")
-def expiring_licenses(
-    days: int = 30,
-    db: Session = Depends(get_db)
-):
-
-    from datetime import date, timedelta
-
-    limit = date.today() + timedelta(days=days)
-
-    return db.query(Driver).filter(
-        Driver.license_expiry <= limit
-    ).all()
+    db.delete(driver)
+    db.commit()
+    return {"message": "Driver deleted successfully."}

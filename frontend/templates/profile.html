@@ -1,60 +1,43 @@
 {% extends "base.html" %}
 
-{% block title %}
-Profile - TransitOps
-{% endblock %}
-
+{% block title %}Profile - TransitOps{% endblock %}
 
 {% block content %}
-
-
-<h1>
-    Profile
-</h1>
-
-
+<h1>Account Profile</h1>
 
 <div class="profile-card">
-
-
-    <p>
-
-        <strong>
-            Email:
-        </strong>
-
-        {{ user.email }}
-
-    </p>
-
-
-
-    <p>
-
-        <strong>
-            Role:
-        </strong>
-
-        {{ user.role }}
-
-    </p>
-
-
-
-    <p>
-
-        <strong>
-            Account ID:
-        </strong>
-
-        {{ user.id }}
-
-    </p>
-
-
-
+    <div class="details-grid">
+        <div class="details-item">
+            <strong>Account ID</strong>
+            <span>#{{ user.id }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Full Name</strong>
+            <span>{{ user.full_name or "Not set" }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Email</strong>
+            <span>{{ user.email }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Role</strong>
+            <span class="badge badge-blue">{{ user.role }}</span>
+        </div>
+        <div class="details-item">
+            <strong>Status</strong>
+            <span class="badge badge-green">{{ "Active" if user.is_active else "Inactive" }}</span>
+        </div>
+    </div>
 </div>
 
-
-
+<div class="panel">
+    <h2>Role Permissions ({{ user.role }})</h2>
+    {% if user.role == "Admin" %}
+    <p>Full system access: manage users &amp; roles, vehicles, drivers, trips, maintenance, fuel, expenses, and analytics.</p>
+    {% elif user.role == "Manager" %}
+    <p>Operations management: add/edit/delete vehicles, drivers, trips, maintenance, fuel, expenses, and view reports.</p>
+    {% else %}
+    <p>Fleet operations staff: view fleet &amp; analytics, create/dispatch/complete/cancel trips, log fuel, maintenance, and expenses.</p>
+    {% endif %}
+</div>
 {% endblock %}

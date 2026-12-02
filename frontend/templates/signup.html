@@ -1,82 +1,40 @@
 {% extends "auth_base.html" %}
 
-{% block title %}
-Signup - TransitOps
-{% endblock %}
-
+{% block title %}Signup - TransitOps{% endblock %}
 
 {% block content %}
+<div class="auth-wrapper">
+    <div class="auth-card">
+        <h1>Create Account</h1>
+        <p class="auth-subtitle">Register for TransitOps Fleet Platform</p>
 
-<div class="form-container">
+        {% if error %}
+        <div class="alert alert-error">{{ error }}</div>
+        {% endif %}
 
-<h1>Create Account</h1>
+        <form method="post" action="/auth/signup">
+            <label>Full Name</label>
+            <input type="text" name="full_name" placeholder="Optional">
 
+            <label>Email</label>
+            <input type="email" name="email" placeholder="you@company.com" required>
 
-<form method="post" action="/auth/signup">
+            <label>Password</label>
+            <input type="password" name="password" minlength="4" required>
 
+            <label>Role</label>
+            <select name="role">
+                <option value="Staff">Staff</option>
+                <option value="Manager">Manager</option>
+                <option value="Admin">Admin</option>
+            </select>
 
-<label>
-Email
-</label>
+            <button type="submit">Create Account</button>
+        </form>
 
-<input 
-type="email"
-name="email"
-required
->
-
-
-<label>
-Password
-</label>
-
-<input
-type="password"
-name="password"
-required
->
-
-
-<label>
-Role
-</label>
-
-<select name="role">
-
-<option value="Admin">
-Admin
-</option>
-
-<option value="Manager">
-Manager
-</option>
-
-<option value="Staff">
-Staff
-</option>
-
-</select>
-
-
-<button type="submit">
-Create Account
-</button>
-
-
-</form>
-
-
-<p>
-Already have an account?
-
-<a href="/">
-Login
-</a>
-
-</p>
-
-
+        <div class="auth-footer">
+            Already have an account? <a href="/login">Login</a>
+        </div>
+    </div>
 </div>
-
-
 {% endblock %}

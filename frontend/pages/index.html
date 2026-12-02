@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TransitOps - Fleet Management Platform</title>
+    <link rel="stylesheet" href="./style.css?v=2">
+</head>
+<body>
+    <!-- Auth View -->
+    <div id="auth-screen" class="auth-wrapper">
+        <div class="auth-card">
+            <h1>TransitOps</h1>
+            <p class="auth-subtitle" id="auth-subtitle">Sign in to manage fleet operations</p>
+
+            <div id="auth-alert"></div>
+
+            <form id="login-form">
+                <label>Email</label>
+                <input type="email" id="login-email" autocomplete="email" placeholder="you@company.com" required>
+
+                <label>Password</label>
+                <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter password" required>
+
+                <button type="submit" id="login-submit-btn">Login</button>
+            </form>
+
+            <form id="signup-form" style="display:none;">
+                <label>Full Name</label>
+                <input type="text" id="signup-name" autocomplete="name" placeholder="Optional">
+
+                <label>Email</label>
+                <input type="email" id="signup-email" autocomplete="email" placeholder="you@company.com" required>
+
+                <label>Password</label>
+                <input type="password" id="signup-password" autocomplete="new-password" minlength="4" maxlength="72" required>
+
+                <label>Role</label>
+                <select id="signup-role">
+                    <option value="Staff">Staff</option>
+                    <option value="Manager">Manager</option>
+                    <option value="Admin">Admin</option>
+                </select>
+
+                <button type="submit" id="signup-submit-btn">Create Account</button>
+            </form>
+
+            <div class="auth-footer">
+                <a href="#" id="toggle-auth-mode">Create an account</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main App Layout -->
+    <div id="app-screen" class="layout" style="display:none;">
+        <aside class="sidebar">
+            <h2>TransitOps</h2>
+            <nav id="sidebar-nav">
+                <a href="#dashboard" data-view="dashboard" class="active">Dashboard</a>
+                <a href="#vehicles" data-view="vehicles">Vehicles</a>
+                <a href="#drivers" data-view="drivers">Drivers</a>
+                <a href="#trips" data-view="trips">Trips</a>
+                <a href="#maintenance" data-view="maintenance">Maintenance</a>
+                <a href="#fuel" data-view="fuel">Fuel</a>
+                <a href="#expenses" data-view="expenses">Expenses</a>
+                <a href="#reports" data-view="reports">Reports &amp; Analytics</a>
+                <a href="#users" data-view="users" id="nav-users-link" style="display:none;">User Management</a>
+                <a href="#profile" data-view="profile">Profile</a>
+            </nav>
+        </aside>
+
+        <main class="content">
+            <header class="navbar">
+                <h3>Fleet &amp; Transport Operations</h3>
+                <div class="navbar-right">
+                    <span id="navbar-user-info"></span>
+                    <button id="logout-btn" class="logout-btn" type="button">Logout</button>
+                </div>
+            </header>
+
+            <div id="app-alert"></div>
+            <section id="view-container"></section>
+        </main>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="./config.js?v=2"></script>
+    <script src="./app.js?v=2"></script>
+</body>
+</html>

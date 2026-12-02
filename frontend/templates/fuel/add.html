@@ -1,93 +1,67 @@
 {% extends "base.html" %}
 
-{% block title %}
-Add Fuel - TransitOps
-{% endblock %}
-
+{% block title %}Add Fuel - TransitOps{% endblock %}
 
 {% block content %}
+<div class="page-header">
+    <h1>Add Fuel Record</h1>
+    <a href="/fuel" class="btn btn-secondary">Back to Fuel</a>
+</div>
 
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
 
-<h1>
-    Add Fuel Record
-</h1>
+<form method="post" action="/fuel/add" class="card-form">
+    <div class="form-grid">
+        <div>
+            <label>Vehicle *</label>
+            <select name="vehicle_id" required>
+                {% for vehicle in vehicles %}
+                <option value="{{ vehicle.id }}">{{ vehicle.vehicle_number }} ({{ vehicle.vehicle_type }})</option>
+                {% endfor %}
+            </select>
+        </div>
 
+        <div>
+            <label>Linked Trip (Optional)</label>
+            <select name="trip_id">
+                <option value="">-- None --</option>
+                {% for t in trips %}
+                <option value="{{ t.id }}">Trip #{{ t.id }} ({{ t.source }} &rarr; {{ t.destination }})</option>
+                {% endfor %}
+            </select>
+        </div>
 
+        <div>
+            <label>Quantity (Litres) *</label>
+            <input type="number" step="0.01" min="0.01" name="quantity" required>
+        </div>
 
-<form method="post" action="/fuel/add">
+        <div>
+            <label>Total Cost (₹) *</label>
+            <input type="number" step="0.01" min="0" name="cost" required>
+        </div>
 
+        <div>
+            <label>Odometer Reading (km)</label>
+            <input type="number" step="0.1" min="0" name="odometer">
+        </div>
 
-    <label>
-        Vehicle
-    </label>
+        <div>
+            <label>Fuel Station / Vendor</label>
+            <input type="text" name="station" placeholder="Optional">
+        </div>
 
+        <div>
+            <label>Date</label>
+            <input type="date" name="date" value="{{ today }}">
+        </div>
+    </div>
 
-    <select name="vehicle_id">
-
-
-        {% for vehicle in vehicles %}
-
-
-        <option value="{{ vehicle.id }}">
-
-            {{ vehicle.vehicle_number }}
-
-        </option>
-
-
-        {% endfor %}
-
-
-    </select>
-
-
-
-    <label>
-        Quantity (Litres)
-    </label>
-
-
-    <input
-        type="number"
-        step="0.01"
-        name="quantity"
-        required
-    >
-
-
-
-    <label>
-        Cost
-    </label>
-
-
-    <input
-        type="number"
-        step="0.01"
-        name="cost"
-        required
-    >
-
-
-
-    <label>
-        Date
-    </label>
-
-
-    <input
-        type="date"
-        name="x_date"
-    >
-
-
-
-    <button type="submit">
-        Save Fuel Record
-    </button>
-
-
+    <div class="form-actions">
+        <button type="submit">Save Fuel Record</button>
+        <a href="/fuel" class="btn btn-secondary">Cancel</a>
+    </div>
 </form>
-
-
 {% endblock %}

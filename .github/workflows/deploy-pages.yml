@@ -1,0 +1,68 @@
+name: Deploy Frontend to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Backend API URL
+        env:
+          BACKEND_URL_SECRET: ${{ secrets.BACKEND_API_URL }}
+          BACKEND_URL_VAR: ${{ vars.BACKEND_API_URL }}
+        run: |
+          API_URL="${BACKEND_URL_SECRET:-$BACKEND_URL_VAR}"
+          if [ -z "$API_URL" ]; then
+            echo "::error::Missing BACKEND_API_URL! Add your Render backend URL under Repository Settings -> Secrets and variables -> Actions -> Secrets (name: BACKEND_API_URL)."
+            exit 1
+          fi
+          python3 -c '
+          import json, os, pathlib
+          url = (os.environ.get("BACKEND_URL_SECRET") or os.environ.get("BACKEND_URL_VAR") or "").strip().rstrip("/")
+          cfg_path = pathlib.Path("frontend/pages/config.js")
+          cfg_path.write_text(
+              "// Generated during GitHub Pages deployment from BACKEND_API_URL\n"
+              f"window.TRANSITOPS_CONFIG = {{\n    API_BASE_URL: {json.dumps(url)}\n}};\n",
+              encoding="utf-8",
+          )
+          print("Configured frontend/pages/config.js with API_BASE_URL =", url)
+          '
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static frontend artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

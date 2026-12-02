@@ -1,110 +1,66 @@
 {% extends "base.html" %}
 
-{% block title %}
-Fuel Records - TransitOps
-{% endblock %}
-
+{% block title %}Fuel Records - TransitOps{% endblock %}
 
 {% block content %}
-
-
-
 <div class="page-header">
-
-
-    <h1>
-        Fuel Records
-    </h1>
-
-
-    <a href="/fuel/add">
-        Add Fuel Record
-    </a>
-
-
+    <h1>Fuel Management</h1>
+    <a href="/fuel/add" class="btn">+ Add Fuel Record</a>
 </div>
 
+<div class="cards">
+    <div class="card">
+        <h3>Total Fuel Consumed</h3>
+        <div class="stat-value">{{ "%.2f"|format(total_litres) }} L</div>
+    </div>
+    <div class="card">
+        <h3>Total Fuel Cost</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(total_cost) }}</div>
+    </div>
+    <div class="card">
+        <h3>Average Cost / Litre</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(avg_cost) }}</div>
+    </div>
+</div>
 
-
-<table>
-
-
-    <thead>
-
-
-        <tr>
-
-
-            <th>
-                Vehicle
-            </th>
-
-
-            <th>
-                Quantity
-            </th>
-
-
-            <th>
-                Cost
-            </th>
-
-
-            <th>
-                Date
-            </th>
-
-
-        </tr>
-
-
-    </thead>
-
-
-
-    <tbody>
-
-
-
-        {% for fuel in fuels %}
-
-
-
-        <tr>
-
-
-            <td>
-                {{ fuel.vehicle.vehicle_number }}
-            </td>
-
-
-            <td>
-                {{ fuel.quantity }} L
-            </td>
-
-
-            <td>
-                ₹ {{ fuel.cost }}
-            </td>
-
-
-            <td>
-                {{ fuel.x_date }}
-            </td>
-
-
-        </tr>
-
-
-
-        {% endfor %}
-
-
-
-    </tbody>
-
-
-</table>
-
-
+<div class="table-wrapper">
+    <table>
+        <thead>
+            <tr>
+                <th>Vehicle</th>
+                <th>Trip</th>
+                <th>Quantity (L)</th>
+                <th>Cost</th>
+                <th>Odometer (km)</th>
+                <th>Station</th>
+                <th>Date</th>
+                {% if user and user.role in ("Admin", "Manager") %}
+                <th>Actions</th>
+                {% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for fuel in fuels %}
+            <tr>
+                <td><strong>{{ fuel.vehicle.vehicle_number if fuel.vehicle else fuel.vehicle_id }}</strong></td>
+                <td>{% if fuel.trip_id %}<a href="/trips/{{ fuel.trip_id }}">#{{ fuel.trip_id }}</a>{% else %}-{% endif %}</td>
+                <td>{{ "%.2f"|format(fuel.quantity) }} L</td>
+                <td>₹ {{ "%.2f"|format(fuel.cost) }}</td>
+                <td>{{ "%.1f"|format(fuel.odometer) if fuel.odometer is not none else "-" }}</td>
+                <td>{{ fuel.station or "-" }}</td>
+                <td>{{ fuel.date }}</td>
+                {% if user and user.role in ("Admin", "Manager") %}
+                <td class="actions-cell">
+                    <form method="post" action="/fuel/{{ fuel.id }}/delete" class="inline-form" data-confirm="Delete this fuel record?">
+                        <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                    </form>
+                </td>
+                {% endif %}
+            </tr>
+            {% else %}
+            <tr><td colspan="8">No fuel records logged yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
 {% endblock %}

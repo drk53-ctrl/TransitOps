@@ -1,141 +1,132 @@
 {% extends "base.html" %}
 
-{% block title %}
-Reports - TransitOps
-{% endblock %}
-
+{% block title %}Reports & Analytics - TransitOps{% endblock %}
 
 {% block content %}
-
-<h1>
-    Reports & Analytics
-</h1>
-
+<h1>Reports &amp; Analytics</h1>
 
 <div class="cards">
-
-
     <div class="card">
-        <h3>
-            Total Trips
-        </h3>
-
-        <p>
-            {{ total_trips | default(0, true) }}
-        </p>
+        <h3>Fleet Utilization</h3>
+        <div class="stat-value">{{ utilization_percent }}%</div>
+        <div class="stat-sub">{{ active_trips }} active · {{ completed_trips }} completed trips</div>
     </div>
-
-
-
     <div class="card">
-        <h3>
-            Total Distance
-        </h3>
-
-        <p>
-            {{ total_distance | default(0, true) }} km
-        </p>
+        <h3>Total Distance</h3>
+        <div class="stat-value">{{ "%.1f"|format(total_distance) }} km</div>
+        <div class="stat-sub">Fuel Efficiency: {{ fuel_efficiency }} km/L</div>
     </div>
-
-
-
     <div class="card">
-        <h3>
-            Fuel Expense
-        </h3>
-
-        <p>
-            ₹ {{ fuel_expense | default(0, true) }}
-        </p>
+        <h3>Total Operational Cost</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(total_expense) }}</div>
+        <div class="stat-sub">Cost/km: ₹ {{ "%.2f"|format(cost_per_km) }}</div>
     </div>
-
-
-
     <div class="card">
-        <h3>
-            Maintenance Expense
-        </h3>
-
-        <p>
-            ₹ {{ maintenance_expense | default(0, true) }}
-        </p>
+        <h3>Total Revenue</h3>
+        <div class="stat-value">₹ {{ "%.2f"|format(total_revenue) }}</div>
+        <div class="stat-sub">Net Profit: ₹ {{ "%.2f"|format(net_profit) }}</div>
     </div>
-
-
-
     <div class="card">
-        <h3>
-            Other Expenses
-        </h3>
-
-        <p>
-            ₹ {{ other_expense | default(0, true) }}
-        </p>
+        <h3>Fleet ROI</h3>
+        <div class="stat-value">{{ fleet_roi }}%</div>
+        <div class="stat-sub">Acquisition Cost: ₹ {{ "%.2f"|format(total_acquisition_cost) }}</div>
     </div>
-
-
 </div>
 
-
-
-<div class="chart-container">
-
-    <canvas id="expenseChart"></canvas>
-
+<div class="grid-2">
+    <div class="chart-container">
+        <h2>Operational Expenses Breakdown</h2>
+        <canvas id="expenseChart" height="200"></canvas>
+    </div>
+    <div class="chart-container">
+        <h2>Vehicle Revenue vs Expense</h2>
+        <canvas id="roiChart" height="200"></canvas>
+    </div>
 </div>
 
-
+<h2>Per-Vehicle Utilization, Cost &amp; ROI</h2>
+<div class="table-wrapper">
+    <table>
+        <thead>
+            <tr>
+                <th>Vehicle</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Trips (Done)</th>
+                <th>Distance (km)</th>
+                <th>Fuel (L)</th>
+                <th>Total Cost</th>
+                <th>Revenue</th>
+                <th>Net Profit</th>
+                <th>ROI %</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for vm in vehicle_metrics %}
+            <tr>
+                <td><strong>{{ vm.vehicle_number }}</strong></td>
+                <td>{{ vm.vehicle_type }}</td>
+                <td>{{ vm.status }}</td>
+                <td>{{ vm.trip_count }} ({{ vm.completed_trips }})</td>
+                <td>{{ "%.1f"|format(vm.total_distance) }}</td>
+                <td>{{ "%.1f"|format(vm.fuel_litres) }}</td>
+                <td>₹ {{ "%.2f"|format(vm.total_expense) }}</td>
+                <td>₹ {{ "%.2f"|format(vm.revenue) }}</td>
+                <td>₹ {{ "%.2f"|format(vm.net_profit) }}</td>
+                <td>
+                    <span class="badge {% if vm.roi_percent > 0 %}badge-green{% elif vm.roi_percent < 0 %}badge-red{% else %}badge-gray{% endif %}">
+                        {{ vm.roi_percent }}%
+                    </span>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="10">No vehicle analytics available yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-
 <script>
+(function () {
+    if (typeof Chart === "undefined") return;
 
-const ctx = document.getElementById("expenseChart");
-
-
-const fuelExpense = Number("{{ fuel_expense | default(0, true) }}");
-
-const maintenanceExpense = Number("{{ maintenance_expense | default(0, true) }}");
-
-const otherExpense = Number("{{ other_expense | default(0, true) }}");
-
-
-
-new Chart(ctx, {
-
-    type: "bar",
-
-    data: {
-
-        labels: [
-            "Fuel",
-            "Maintenance",
-            "Other"
-        ],
-
-
-        datasets: [
-
-            {
-
-                label: "Expenses",
-
-                data: [
-                    fuelExpense,
-                    maintenanceExpense,
-                    otherExpense
-                ]
-
+    const expCtx = document.getElementById("expenseChart");
+    if (expCtx) {
+        new Chart(expCtx, {
+            type: "bar",
+            data: {
+                labels: ["Fuel", "Maintenance", "Tolls", "Other"],
+                datasets: [{
+                    label: "Amount (₹)",
+                    data: [
+                        Number("{{ fuel_expense }}"),
+                        Number("{{ maintenance_expense }}"),
+                        Number("{{ toll_expense }}"),
+                        Number("{{ other_expense }}")
+                    ],
+                    backgroundColor: ["#2563eb", "#f59e0b", "#10b981", "#64748b"]
+                }]
             }
-
-        ]
-
+        });
     }
 
-});
-
+    const roiCtx = document.getElementById("roiChart");
+    if (roiCtx) {
+        const labels = [{% for vm in vehicle_metrics %}"{{ vm.vehicle_number }}"{% if not loop.last %},{% endif %}{% endfor %}];
+        const revenues = [{% for vm in vehicle_metrics %}{{ vm.revenue }}{% if not loop.last %},{% endif %}{% endfor %}];
+        const costs = [{% for vm in vehicle_metrics %}{{ vm.total_expense }}{% if not loop.last %},{% endif %}{% endfor %}];
+        new Chart(roiCtx, {
+            type: "bar",
+            data: {
+                labels: labels,
+                datasets: [
+                    { label: "Revenue (₹)", data: revenues, backgroundColor: "#16a34a" },
+                    { label: "Expenses (₹)", data: costs, backgroundColor: "#ef4444" }
+                ]
+            }
+        });
+    }
+})();
 </script>
-
-
 {% endblock %}
