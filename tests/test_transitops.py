@@ -56,6 +56,75 @@ class TransitOpsVerificationTest(unittest.TestCase):
         engine.dispose()
         shutil.rmtree(cls.tmpdir, ignore_errors=True)
 
+    def test_empty_database_pages_and_apis(self):
+        from backend.auth import get_current_user_optional
+        from backend.routes import (
+            auth_routes,
+            dashboard as dash_api,
+            drivers as drivers_api,
+            expenses as expenses_api,
+            fuel as fuel_api,
+            maintenance as maint_api,
+            reports as reports_api,
+            trips as trips_api,
+            vehicles as vehicles_api,
+            web,
+        )
+        from backend.schemas import UserCreate
+
+        def req(path="/", method="GET", token=None):
+            r = make_request(path, method, cookies={"access_token": token} if token else None)
+            r.scope["router"] = self.app.router
+            return r
+
+        empty_tmp = tempfile.mkdtemp(prefix="transitops_empty_")
+        empty_db_path = Path(empty_tmp) / "empty.db"
+        shutil.copy2(BASE_DIR / "transitops.db", empty_db_path)
+
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        eng = create_engine(f"sqlite:///{empty_db_path.as_posix()}", connect_args={"check_same_thread": False})
+        EmptySession = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+        db = EmptySession()
+        try:
+            u = auth_routes.api_signup(
+                UserCreate(email="firstadmin@transitops.test", password="Password123", role="Admin"),
+                db=db,
+            )
+            tok = auth_routes.login_for_access_token(
+                username="firstadmin@transitops.test", password="Password123", db=db
+            )["access_token"]
+            user = get_current_user_optional(req(token=tok), db)
+
+            self.assertEqual(dash_api.dashboard(db=db, _=user)["summary"]["total_vehicles"], 0)
+            self.assertEqual(reports_api.reports(db=db, _=user)["fleet_roi"], 0.0)
+            self.assertEqual(expenses_api.expenses_summary(db=db, _=user)["total_expense"], 0.0)
+            self.assertEqual(vehicles_api.get_vehicles(db=db, _=user), [])
+            self.assertEqual(drivers_api.get_drivers(db=db, _=user), [])
+            self.assertEqual(trips_api.get_trips(db=db, _=user), [])
+            self.assertEqual(maint_api.get_maintenance(db=db, _=user), [])
+            self.assertEqual(fuel_api.get_fuel_records(db=db, _=user), [])
+
+            for resp in [
+                web.dashboard_page(request=req("/dashboard", token=tok), db=db),
+                web.vehicles_list_page(request=req("/vehicles", token=tok), db=db),
+                web.drivers_list_page(request=req("/drivers", token=tok), db=db),
+                web.trips_list_page(request=req("/trips", token=tok), db=db),
+                web.create_trip_page(request=req("/trips/create", token=tok), db=db),
+                web.maintenance_list_page(request=req("/maintenance", token=tok), db=db),
+                web.fuel_list_page(request=req("/fuel", token=tok), db=db),
+                web.expenses_list_page(request=req("/expenses", token=tok), db=db),
+                web.reports_page(request=req("/reports", token=tok), db=db),
+                web.users_list_page(request=req("/users", token=tok), db=db),
+                web.profile_page(request=req("/profile", token=tok), db=db),
+            ]:
+                self.assertEqual(resp.status_code, 200)
+        finally:
+            db.close()
+            eng.dispose()
+            shutil.rmtree(empty_tmp, ignore_errors=True)
+
     def test_end_to_end_business_rules_rbac_and_templates(self):
         from backend.auth import get_current_user_optional, require_roles
         from backend.model import Driver, Expense, Fuel, Maintenance, Trip, User, Vehicle
@@ -91,9 +160,9 @@ class TransitOpsVerificationTest(unittest.TestCase):
 
         db = self.SessionLocal()
         try:
-            # 1. Existing DB migration preserved users
+            # 1. Freshly reset DB starts with empty users table
             existing_users = db.query(User).all()
-            self.assertGreaterEqual(len(existing_users), 1)
+            self.assertEqual(len(existing_users), 0)
 
             # 2. Signup Staff, Manager, Admin & login
             for email, role in [
