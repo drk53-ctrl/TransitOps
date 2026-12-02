@@ -2,6 +2,8 @@
 
 TransitOps is a centralized Fleet & Transport Operations platform built with FastAPI, SQLAlchemy, Jinja2 Templates, and SQLite.
 
+Live Deployment: https://mhsatgit.github.io/TransitOps
+
 ## Modules
 
 - **Dashboard**: Real-time fleet KPIs, utilization, active trips, license & maintenance alerts, and expense breakdown.
