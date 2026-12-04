@@ -1,9 +1,12 @@
+import asyncio
+import json
 import os
 import shutil
 import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
 from starlette.requests import Request
@@ -54,6 +57,25 @@ class TransitOpsVerificationTest(unittest.TestCase):
 
         engine.dispose()
         shutil.rmtree(cls.tmpdir, ignore_errors=True)
+
+    def test_health_request_with_telemetry_logging(self):
+        from opentelemetry import _logs
+
+        messages = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            messages.append(message)
+
+        # Exercise FastAPI's logging path, which requires a configured provider.
+        provider = Mock(spec=_logs.LoggerProvider)
+        with patch.object(_logs, "get_logger_provider", return_value=provider):
+            asyncio.run(self.app(make_request("/api/health").scope, receive, send))
+
+        self.assertEqual(messages[0]["status"], 200)
+        self.assertEqual(json.loads(messages[-1]["body"]), {"status": "ok", "service": "TransitOps"})
 
     def test_empty_database_pages_and_apis(self):
         from backend.auth import get_current_user_optional
