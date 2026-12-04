@@ -4,6 +4,10 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
+from backend.config import load_env_file
+
+load_env_file()
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = BASE_DIR / "transitops.db"
 DATABASE_URL = os.environ.get("TRANSITOPS_DATABASE_URL", f"sqlite:///{DB_PATH}")

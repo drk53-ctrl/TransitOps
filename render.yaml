@@ -10,4 +10,11 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: ALLOWED_ORIGINS
-        value: "*"
+        value: "https://mhsatgit.github.io"
+      # Configure the email provider and its credentials in the existing service's Environment tab.
+      - key: OTP_EXPIRE_MINUTES
+        value: "10"
+      - key: OTP_MAX_ATTEMPTS
+        value: "5"
+      - key: OTP_RESEND_COOLDOWN_SECONDS
+        value: "60"

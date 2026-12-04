@@ -678,16 +678,62 @@
     }
 
     // Event bindings
+    function setAuthMode(mode) {
+        const forms = {
+            login: document.getElementById("login-form"),
+            signup: document.getElementById("signup-form"),
+            forgot: document.getElementById("forgot-form"),
+            reset: document.getElementById("reset-form"),
+        };
+        Object.entries(forms).forEach(([key, formEl]) => {
+            if (formEl) formEl.style.display = key === mode ? "block" : "none";
+        });
+
+        const subtitles = {
+            login: "Sign in to manage fleet operations",
+            signup: "Create a TransitOps account",
+            forgot: "Enter your registered email to receive a 6-digit OTP",
+            reset: "Enter the 6-digit OTP sent to your email and choose a new password",
+        };
+        document.getElementById("auth-subtitle").textContent = subtitles[mode] || subtitles.login;
+
+        const toggleLink = document.getElementById("toggle-auth-mode");
+        toggleLink.dataset.mode = mode;
+        toggleLink.textContent = mode === "login" ? "Create an account" : "Back to Login";
+        showAlert("auth-alert", "");
+    }
+
     document.getElementById("toggle-auth-mode").onclick = (e) => {
         e.preventDefault();
-        const loginForm = document.getElementById("login-form");
-        const signupForm = document.getElementById("signup-form");
-        const isLogin = loginForm.style.display !== "none";
-        loginForm.style.display = isLogin ? "none" : "block";
-        signupForm.style.display = isLogin ? "block" : "none";
-        document.getElementById("auth-subtitle").textContent = isLogin ? "Create a TransitOps account" : "Sign in to manage fleet operations";
-        e.target.textContent = isLogin ? "Already have an account? Login" : "Create an account";
-        showAlert("auth-alert", "");
+        const currentMode = e.target.dataset.mode || "login";
+        setAuthMode(currentMode === "login" ? "signup" : "login");
+    };
+
+    document.getElementById("open-forgot-password").onclick = (e) => {
+        e.preventDefault();
+        const loginEmail = document.getElementById("login-email").value.trim();
+        setAuthMode("forgot");
+        if (loginEmail) {
+            document.getElementById("forgot-email").value = loginEmail;
+        }
+    };
+
+    document.getElementById("open-reset-password").onclick = (e) => {
+        e.preventDefault();
+        const forgotEmail = document.getElementById("forgot-email").value.trim();
+        setAuthMode("reset");
+        if (forgotEmail) {
+            document.getElementById("reset-email").value = forgotEmail;
+        }
+    };
+
+    document.getElementById("resend-otp-link").onclick = (e) => {
+        e.preventDefault();
+        const resetEmail = document.getElementById("reset-email").value.trim();
+        setAuthMode("forgot");
+        if (resetEmail) {
+            document.getElementById("forgot-email").value = resetEmail;
+        }
     };
 
     async function signInWithCredentials(email, password) {
@@ -752,6 +798,69 @@
                 document.getElementById("login-email").value = email;
                 showAlert("auth-alert", "Account created! Please sign in.", "success");
             }
+        } catch (err) {
+            showAlert("auth-alert", err.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = prevText;
+        }
+    };
+
+    document.getElementById("forgot-form").onsubmit = async (e) => {
+        e.preventDefault();
+        showAlert("auth-alert", "");
+        const btn = document.getElementById("forgot-submit-btn");
+        const prevText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Sending OTP...";
+        const email = document.getElementById("forgot-email").value.trim();
+        try {
+            const data = await apiFetch("/auth/api-forgot-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email }),
+            });
+            setAuthMode("reset");
+            document.getElementById("reset-email").value = email;
+            showAlert("auth-alert", data.message || "OTP sent! Check your email.", "success");
+        } catch (err) {
+            showAlert("auth-alert", err.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = prevText;
+        }
+    };
+
+    document.getElementById("reset-form").onsubmit = async (e) => {
+        e.preventDefault();
+        showAlert("auth-alert", "");
+        const email = document.getElementById("reset-email").value.trim();
+        const otp = document.getElementById("reset-otp").value.trim();
+        const newPassword = document.getElementById("reset-password").value;
+        const confirmPassword = document.getElementById("reset-confirm-password").value;
+        if (newPassword !== confirmPassword) {
+            showAlert("auth-alert", "Passwords do not match.");
+            return;
+        }
+        const btn = document.getElementById("reset-submit-btn");
+        const prevText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Resetting...";
+        try {
+            const data = await apiFetch("/auth/api-reset-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    email,
+                    otp,
+                    new_password: newPassword,
+                    confirm_password: confirmPassword,
+                }),
+            });
+            setAuthMode("login");
+            document.getElementById("login-email").value = email;
+            document.getElementById("login-password").value = "";
+            showAlert("auth-alert", data.message || "Password reset successfully. Please log in.", "success");
         } catch (err) {
             showAlert("auth-alert", err.message);
         } finally {
