@@ -1,9 +1,12 @@
+import asyncio
+import json
 import os
 import shutil
 import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
 from starlette.requests import Request
@@ -40,7 +43,6 @@ class TransitOpsVerificationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmpdir = tempfile.mkdtemp(prefix="transitops_test_")
         cls.test_db = Path(cls.tmpdir) / "test_transitops.db"
-        shutil.copy2(BASE_DIR / "transitops.db", cls.test_db)
         os.environ["TRANSITOPS_DATABASE_URL"] = f"sqlite:///{cls.test_db.as_posix()}"
 
         from backend.database import SessionLocal
@@ -55,6 +57,25 @@ class TransitOpsVerificationTest(unittest.TestCase):
 
         engine.dispose()
         shutil.rmtree(cls.tmpdir, ignore_errors=True)
+
+    def test_health_request_with_telemetry_logging(self):
+        from opentelemetry import _logs
+
+        messages = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            messages.append(message)
+
+        # Exercise FastAPI's logging path, which requires a configured provider.
+        provider = Mock(spec=_logs.LoggerProvider)
+        with patch.object(_logs, "get_logger_provider", return_value=provider):
+            asyncio.run(self.app(make_request("/api/health").scope, receive, send))
+
+        self.assertEqual(messages[0]["status"], 200)
+        self.assertEqual(json.loads(messages[-1]["body"]), {"status": "ok", "service": "TransitOps"})
 
     def test_empty_database_pages_and_apis(self):
         from backend.auth import get_current_user_optional
@@ -79,12 +100,13 @@ class TransitOpsVerificationTest(unittest.TestCase):
 
         empty_tmp = tempfile.mkdtemp(prefix="transitops_empty_")
         empty_db_path = Path(empty_tmp) / "empty.db"
-        shutil.copy2(BASE_DIR / "transitops.db", empty_db_path)
 
         from sqlalchemy import create_engine
         from sqlalchemy.orm import sessionmaker
+        from backend.database import Base
 
         eng = create_engine(f"sqlite:///{empty_db_path.as_posix()}", connect_args={"check_same_thread": False})
+        Base.metadata.create_all(bind=eng)
         EmptySession = sessionmaker(autocommit=False, autoflush=False, bind=eng)
         db = EmptySession()
         try:
@@ -660,6 +682,8 @@ class TransitOpsVerificationTest(unittest.TestCase):
             pages = [
                 web.login_page(request=req("/login"), db=db),
                 web.signup_page(request=req("/signup")),
+                web.forgot_password_page(request=req("/forgot-password"), db=db),
+                web.reset_password_page(request=req("/reset-password"), db=db),
                 web.dashboard_page(request=req("/dashboard", token=admin_tok), db=db),
                 web.vehicles_list_page(request=req("/vehicles", token=admin_tok), db=db),
                 web.add_vehicle_page(request=req("/vehicles/add", token=admin_tok), db=db),
@@ -683,6 +707,285 @@ class TransitOpsVerificationTest(unittest.TestCase):
             for resp in pages:
                 self.assertEqual(resp.status_code, 200)
                 self.assertGreater(len(resp.body), 100)
+        finally:
+            db.close()
+
+    def test_otp_delivery_through_resend(self):
+        import json
+        from unittest.mock import patch
+
+        from backend.services.email_service import EmailDeliveryError, send_otp_email
+
+        email_env = {
+            "OTP_EMAIL_PROVIDER": "resend",
+            "RESEND_API_KEY": "test-only-key",
+            "RESEND_FROM_EMAIL": "TransitOps <noreply@example.test>",
+        }
+        with patch.dict(os.environ, email_env), patch("backend.services.email_service.HTTPSConnection") as https:
+            connection = https.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            send_otp_email("operator@example.test", "102030")
+            https.assert_called_once_with("api.resend.com", timeout=15)
+            args, kwargs = connection.request.call_args
+            self.assertEqual(args, ("POST", "/emails"))
+            self.assertEqual(kwargs["headers"]["Authorization"], "Bearer test-only-key")
+            payload = json.loads(kwargs["body"])
+            self.assertEqual(payload["from"], email_env["RESEND_FROM_EMAIL"])
+            self.assertEqual(payload["to"], ["operator@example.test"])
+            self.assertIn("102030", payload["text"])
+            connection.close.assert_called_once()
+
+            response.status = 403
+            with self.assertRaisesRegex(EmailDeliveryError, "HTTP 403"):
+                send_otp_email("operator@example.test", "102030")
+
+    def test_forgot_password_otp_and_smtp_flow(self):
+        import re
+        from datetime import datetime, timezone
+        from unittest.mock import MagicMock, patch
+
+        from backend.model import PasswordResetOTP, User
+        from backend.routes import auth_routes, web
+        from backend.schemas import ForgotPasswordRequest, ResetPasswordRequest, UserCreate, VerifyOTPRequest
+
+        def req(path="/", method="GET"):
+            r = make_request(path, method)
+            r.scope["router"] = self.app.router
+            return r
+
+        db = self.SessionLocal()
+        try:
+            reset_email = "resetuser@transitops.test"
+            if not db.query(User).filter(User.email == reset_email).first():
+                auth_routes.api_signup(
+                    UserCreate(email=reset_email, password="OldPassword123", role="Staff"),
+                    db=db,
+                )
+
+            # Login page exposes Forgot password link
+            login_html = web.login_page(request=req("/login"), db=db).body.decode("utf-8")
+            self.assertIn("/forgot-password", login_html)
+
+            # 1. Missing SMTP credentials produce a private log and no dangling OTP.
+            with patch.dict(
+                os.environ,
+                {"OTP_EMAIL_PROVIDER": "smtp", "SMTP_USERNAME": "", "SMTP_PASSWORD": "", "SMTP_FROM_EMAIL": ""},
+                clear=False,
+            ), self.assertLogs("backend.services.password_reset_service", level="WARNING") as logs:
+                missing_config_response = auth_routes.api_forgot_password(ForgotPasswordRequest(email=reset_email), db=db)
+                self.assertIn("SMTP_USERNAME", logs.output[0])
+            self.assertEqual(
+                db.query(PasswordResetOTP).filter(PasswordResetOTP.email == reset_email).count(),
+                0,
+            )
+
+            # 2. Successful OTP generation + SMTP delivery (mocked smtplib.SMTP)
+            sent_messages = []
+
+            def fake_smtp_factory(*args, **kwargs):
+                server = MagicMock()
+                server.__enter__.return_value = server
+                server.send_message.side_effect = lambda m: sent_messages.append(m)
+                return server
+
+            smtp_env = {
+                "OTP_EMAIL_PROVIDER": "smtp",
+                "SMTP_HOST": "smtp.gmail.com",
+                "SMTP_PORT": "587",
+                "SMTP_USE_TLS": "true",
+                "SMTP_USE_SSL": "false",
+                "SMTP_USERNAME": "noreply@transitops.test",
+                "SMTP_PASSWORD": "app-password-1234",
+                "SMTP_FROM_EMAIL": "noreply@transitops.test",
+                "OTP_RESEND_COOLDOWN_SECONDS": "60",
+                "OTP_MAX_ATTEMPTS": "3",
+            }
+
+            with patch.dict(os.environ, smtp_env, clear=False), patch(
+                "backend.services.email_service.smtplib.SMTP", side_effect=fake_smtp_factory
+            ) as smtp_cls:
+                res = auth_routes.api_forgot_password(ForgotPasswordRequest(email=reset_email), db=db)
+                self.assertIn("OTP", res["message"])
+                smtp_cls.assert_called_once_with("smtp.gmail.com", 587, timeout=15)
+
+            self.assertEqual(len(sent_messages), 1)
+            body_text = sent_messages[0].get_body(preferencelist=("plain",)).get_content()
+            match = re.search(r"\b(\d{6})\b", body_text)
+            self.assertIsNotNone(match, f"Expected 6-digit OTP in email body: {body_text}")
+            otp_code = match.group(1)
+
+            otp_record = (
+                db.query(PasswordResetOTP)
+                .filter(PasswordResetOTP.email == reset_email, PasswordResetOTP.is_used == 0)
+                .first()
+            )
+            self.assertIsNotNone(otp_record)
+            self.assertNotEqual(otp_record.otp_hash, otp_code)
+
+            # 3. Resend cooldown prevents immediate re-request
+            with patch.dict(os.environ, smtp_env, clear=False), patch(
+                "backend.services.email_service.smtplib.SMTP", side_effect=fake_smtp_factory
+            ) as smtp_cls:
+                cooldown_response = auth_routes.api_forgot_password(ForgotPasswordRequest(email=reset_email), db=db)
+                smtp_cls.assert_not_called()
+
+            # 4. Unknown email does not send SMTP mail and returns generic message
+            with patch.dict(os.environ, smtp_env, clear=False), patch(
+                "backend.services.email_service.smtplib.SMTP", side_effect=fake_smtp_factory
+            ):
+                unknown_res = auth_routes.api_forgot_password(
+                    ForgotPasswordRequest(email="nobody@transitops.test"), db=db
+                )
+                self.assertEqual(unknown_res, missing_config_response)
+                self.assertEqual(unknown_res, cooldown_response)
+            self.assertEqual(len(sent_messages), 1)
+
+            # 5. Wrong OTP increments attempts and locks after max_attempts
+            wrong_otp = "000000" if otp_code != "000000" else "999999"
+            with patch.dict(os.environ, smtp_env, clear=False):
+                for _ in range(3):
+                    with self.assertRaises(HTTPException) as ctx:
+                        auth_routes.api_verify_otp(VerifyOTPRequest(email=reset_email, otp=wrong_otp), db=db)
+                    self.assertEqual(ctx.exception.status_code, 400)
+
+                # Even the real OTP is now invalidated after exceeding max attempts
+                with self.assertRaises(HTTPException) as ctx:
+                    auth_routes.api_verify_otp(VerifyOTPRequest(email=reset_email, otp=otp_code), db=db)
+                self.assertEqual(ctx.exception.status_code, 400)
+
+            # 6. Request a fresh OTP (cooldown=0) and verify + reset via API
+            smtp_env_no_cooldown = dict(smtp_env, OTP_RESEND_COOLDOWN_SECONDS="0")
+            with patch.dict(os.environ, smtp_env_no_cooldown, clear=False), patch(
+                "backend.services.email_service.smtplib.SMTP", side_effect=fake_smtp_factory
+            ):
+                auth_routes.api_forgot_password(ForgotPasswordRequest(email=reset_email), db=db)
+
+            self.assertEqual(len(sent_messages), 2)
+            otp_code_2 = re.search(
+                r"\b(\d{6})\b",
+                sent_messages[1].get_body(preferencelist=("plain",)).get_content(),
+            ).group(1)
+
+            verify_res = auth_routes.api_verify_otp(
+                VerifyOTPRequest(email=reset_email, otp=otp_code_2), db=db
+            )
+            self.assertTrue(verify_res["valid"])
+
+            reset_res = auth_routes.api_reset_password(
+                ResetPasswordRequest(
+                    email=reset_email,
+                    otp=otp_code_2,
+                    new_password="NewPassword456",
+                    confirm_password="NewPassword456",
+                ),
+                db=db,
+            )
+            self.assertIn("reset successfully", reset_res["message"].lower())
+
+            # Old password fails; new password succeeds; OTP cannot be reused
+            with self.assertRaises(HTTPException):
+                auth_routes.login_for_access_token(
+                    username=reset_email, password="OldPassword123", db=db
+                )
+            tok = auth_routes.login_for_access_token(
+                username=reset_email, password="NewPassword456", db=db
+            )
+            self.assertIn("access_token", tok)
+
+            with self.assertRaises(HTTPException) as ctx:
+                auth_routes.api_reset_password(
+                    ResetPasswordRequest(
+                        email=reset_email,
+                        otp=otp_code_2,
+                        new_password="AnotherPassword789",
+                        confirm_password="AnotherPassword789",
+                    ),
+                    db=db,
+                )
+            self.assertEqual(ctx.exception.status_code, 400)
+
+            # 7. Web HTML form flow + expired OTP check
+            with patch.dict(os.environ, smtp_env_no_cooldown, clear=False), patch(
+                "backend.services.email_service.smtplib.SMTP", side_effect=fake_smtp_factory
+            ):
+                web_forgot_resp = auth_routes.forgot_password_submit(
+                    request=req("/auth/forgot-password", "POST"),
+                    email=reset_email,
+                    db=db,
+                )
+                self.assertEqual(web_forgot_resp.status_code, 303)
+                self.assertIn("/reset-password", web_forgot_resp.headers["location"])
+
+            otp_code_3 = re.search(
+                r"\b(\d{6})\b",
+                sent_messages[2].get_body(preferencelist=("plain",)).get_content(),
+            ).group(1)
+
+            # Mismatched confirm password returns 400 HTML
+            bad_web_reset = auth_routes.reset_password_submit(
+                request=req("/auth/reset-password", "POST"),
+                email=reset_email,
+                otp=otp_code_3,
+                new_password="WebPassword999",
+                confirm_password="Mismatch999",
+                db=db,
+            )
+            self.assertEqual(bad_web_reset.status_code, 400)
+            self.assertIn("do not match", bad_web_reset.body.decode("utf-8"))
+
+            # Valid web reset redirects to /login?reset=1
+            ok_web_reset = auth_routes.reset_password_submit(
+                request=req("/auth/reset-password", "POST"),
+                email=reset_email,
+                otp=otp_code_3,
+                new_password="WebPassword999",
+                confirm_password="WebPassword999",
+                db=db,
+            )
+            self.assertEqual(ok_web_reset.status_code, 303)
+            self.assertEqual(ok_web_reset.headers["location"], "/login?reset=1")
+
+            login_after_reset = web.login_page(request=req("/login"), reset="1", db=db)
+            self.assertEqual(login_after_reset.status_code, 200)
+            self.assertIn("Password reset successfully", login_after_reset.body.decode("utf-8"))
+
+            # Verify expired OTP is rejected
+            with patch.dict(os.environ, smtp_env_no_cooldown, clear=False), patch(
+                "backend.services.email_service.smtplib.SMTP", side_effect=fake_smtp_factory
+            ):
+                auth_routes.api_forgot_password(ForgotPasswordRequest(email=reset_email), db=db)
+            otp_code_4 = re.search(
+                r"\b(\d{6})\b",
+                sent_messages[3].get_body(preferencelist=("plain",)).get_content(),
+            ).group(1)
+            latest_otp = (
+                db.query(PasswordResetOTP)
+                .filter(PasswordResetOTP.email == reset_email, PasswordResetOTP.is_used == 0)
+                .order_by(PasswordResetOTP.id.desc())
+                .first()
+            )
+            latest_otp.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            db.commit()
+
+            with self.assertRaises(HTTPException) as ctx:
+                auth_routes.api_verify_otp(VerifyOTPRequest(email=reset_email, otp=otp_code_4), db=db)
+            self.assertEqual(ctx.exception.status_code, 400)
+            self.assertIn("expired", ctx.exception.detail.lower())
+
+            # Verify Gmail app password spaces are stripped automatically
+            from backend.config import get_smtp_settings
+
+            with patch.dict(
+                os.environ,
+                {
+                    "SMTP_HOST": "smtp.gmail.com",
+                    "SMTP_USERNAME": "sender@gmail.com",
+                    "SMTP_PASSWORD": "abcd efgh ijkl mnop",
+                },
+                clear=False,
+            ):
+                self.assertEqual(get_smtp_settings()["password"], "abcdefghijklmnop")
         finally:
             db.close()
 

@@ -1,4 +1,5 @@
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -7,10 +8,19 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
+from backend.config import load_env_file
 from backend.database import get_db
 from backend.model import User
 
-SECRET_KEY = os.environ.get("SECRET_KEY", "transitops_secret_key_change_in_production")
+load_env_file()
+
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
+if os.getenv("RENDER") == "true" and (
+    len(SECRET_KEY) < 32 or SECRET_KEY == "transitops_secret_key_change_in_production"
+):
+    raise RuntimeError("Set a strong SECRET_KEY in the Render service environment.")
+if not SECRET_KEY:
+    SECRET_KEY = secrets.token_urlsafe(32)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 12
 

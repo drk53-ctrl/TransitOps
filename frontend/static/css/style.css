@@ -478,6 +478,23 @@ textarea:focus {
     font-weight: 600;
 }
 
+.auth-helper-row {
+    margin-top: 8px;
+    text-align: right;
+    font-size: 13px;
+}
+
+.auth-helper-row a {
+    color: #2563eb;
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.auth-helper-row a:hover,
+.auth-footer a:hover {
+    text-decoration: underline;
+}
+
 .error-page {
     text-align: center;
     margin-top: 80px;

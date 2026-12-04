@@ -14,6 +14,22 @@ class TokenData(BaseModel):
     role: Optional[str] = None
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class VerifyOTPRequest(BaseModel):
+    email: str
+    otp: str
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    otp: str
+    new_password: str
+    confirm_password: Optional[str] = None
+
+
 class UserBase(BaseModel):
     email: str
     role: str = "Staff"

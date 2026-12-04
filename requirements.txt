@@ -1,4 +1,6 @@
-fastapi
+fastapi==0.165.1
+# FastAPI 0.165.1 passes logging arguments positionally. OpenTelemetry 1.46 makes them keyword-only.
+opentelemetry-api==1.45.3
 uvicorn
 sqlalchemy
 pydantic

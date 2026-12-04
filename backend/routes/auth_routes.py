@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -15,7 +16,19 @@ from backend.auth import (
 )
 from backend.database import get_db
 from backend.model import User
-from backend.schemas import Token, UserCreate, UserOut
+from backend.schemas import (
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    Token,
+    UserCreate,
+    UserOut,
+    VerifyOTPRequest,
+)
+from backend.services.password_reset_service import (
+    request_password_reset,
+    reset_password_with_otp,
+    verify_password_reset_otp,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "frontend" / "templates"))
@@ -171,3 +184,89 @@ def logout():
     response = RedirectResponse(url="/login", status_code=303)
     response.delete_cookie("access_token")
     return response
+
+
+@router.post("/forgot-password")
+def forgot_password_submit(
+    request: Request,
+    email: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    ok, msg, code = request_password_reset(db, email)
+    if not ok:
+        return templates.TemplateResponse(
+            request=request,
+            name="forgot_password.html",
+            context={"error": msg, "email": email.strip()},
+            status_code=code,
+        )
+    encoded_email = quote(email.strip().lower())
+    return RedirectResponse(
+        url=f"/reset-password?email={encoded_email}&sent=1",
+        status_code=303,
+    )
+
+
+@router.post("/reset-password")
+def reset_password_submit(
+    request: Request,
+    email: str = Form(...),
+    otp: str = Form(...),
+    new_password: str = Form(...),
+    confirm_password: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    ok, msg, code = reset_password_with_otp(
+        db=db,
+        email=email,
+        otp=otp,
+        new_password=new_password,
+        confirm_password=confirm_password,
+    )
+    if not ok:
+        return templates.TemplateResponse(
+            request=request,
+            name="reset_password.html",
+            context={"error": msg, "email": email.strip()},
+            status_code=code,
+        )
+    return RedirectResponse(url="/login?reset=1", status_code=303)
+
+
+@router.post("/api-forgot-password")
+def api_forgot_password(
+    data: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    ok, msg, code = request_password_reset(db, data.email)
+    if not ok:
+        raise HTTPException(status_code=code, detail=msg)
+    return {"message": msg}
+
+
+@router.post("/api-verify-otp")
+def api_verify_otp(
+    data: VerifyOTPRequest,
+    db: Session = Depends(get_db),
+):
+    _, err, code = verify_password_reset_otp(db, data.email, data.otp)
+    if err:
+        raise HTTPException(status_code=code, detail=err)
+    return {"valid": True, "message": "OTP verified."}
+
+
+@router.post("/api-reset-password")
+def api_reset_password(
+    data: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    ok, msg, code = reset_password_with_otp(
+        db=db,
+        email=data.email,
+        otp=data.otp,
+        new_password=data.new_password,
+        confirm_password=data.confirm_password,
+    )
+    if not ok:
+        raise HTTPException(status_code=code, detail=msg)
+    return {"message": msg}

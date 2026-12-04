@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TransitOps - Fleet Management Platform</title>
-    <link rel="stylesheet" href="./style.css?v=2">
+    <link rel="stylesheet" href="./style.css?v=3">
 </head>
 <body>
     <!-- Auth View -->
@@ -21,6 +21,10 @@
 
                 <label>Password</label>
                 <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter password" required>
+
+                <div class="auth-helper-row">
+                    <a href="#" id="open-forgot-password">Forgot password?</a>
+                </div>
 
                 <button type="submit" id="login-submit-btn">Login</button>
             </form>
@@ -43,6 +47,37 @@
                 </select>
 
                 <button type="submit" id="signup-submit-btn">Create Account</button>
+            </form>
+
+            <form id="forgot-form" style="display:none;">
+                <label>Email</label>
+                <input type="email" id="forgot-email" autocomplete="email" placeholder="you@company.com" required>
+
+                <button type="submit" id="forgot-submit-btn">Send OTP</button>
+
+                <div class="auth-footer">
+                    Already have an OTP? <a href="#" id="open-reset-password">Enter OTP &amp; Reset</a>
+                </div>
+            </form>
+
+            <form id="reset-form" style="display:none;">
+                <label>Email</label>
+                <input type="email" id="reset-email" autocomplete="email" placeholder="you@company.com" required>
+
+                <label>6-Digit OTP</label>
+                <input type="text" id="reset-otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" required>
+
+                <label>New Password</label>
+                <input type="password" id="reset-password" autocomplete="new-password" minlength="4" maxlength="72" placeholder="Enter new password" required>
+
+                <label>Confirm New Password</label>
+                <input type="password" id="reset-confirm-password" autocomplete="new-password" minlength="4" maxlength="72" placeholder="Re-enter new password" required>
+
+                <button type="submit" id="reset-submit-btn">Reset Password</button>
+
+                <div class="auth-footer">
+                    Need a new code? <a href="#" id="resend-otp-link">Resend OTP</a>
+                </div>
             </form>
 
             <div class="auth-footer">
@@ -84,7 +119,7 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="./config.js?v=2"></script>
-    <script src="./app.js?v=2"></script>
+    <script src="./config.js?v=3"></script>
+    <script src="./app.js?v=3"></script>
 </body>
 </html>

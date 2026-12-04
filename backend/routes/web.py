@@ -96,11 +96,20 @@ def home(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/login", response_class=HTMLResponse)
-def login_page(request: Request, registered: Optional[str] = None, db: Session = Depends(get_db)):
+def login_page(
+    request: Request,
+    registered: Optional[str] = None,
+    reset: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
     user = get_current_user_optional(request, db)
     if user:
         return RedirectResponse(url="/dashboard", status_code=303)
-    success = "Account created successfully. Please log in." if registered else None
+    success = None
+    if reset:
+        success = "Password reset successfully. Please log in with your new password."
+    elif registered:
+        success = "Account created successfully. Please log in."
     return templates.TemplateResponse(
         request=request,
         name="login.html",
@@ -111,6 +120,40 @@ def login_page(request: Request, registered: Optional[str] = None, db: Session =
 @router.get("/signup", response_class=HTMLResponse)
 def signup_page(request: Request):
     return templates.TemplateResponse(request=request, name="signup.html", context={})
+
+
+@router.get("/forgot-password", response_class=HTMLResponse)
+def forgot_password_page(request: Request, db: Session = Depends(get_db)):
+    user = get_current_user_optional(request, db)
+    if user:
+        return RedirectResponse(url="/dashboard", status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="forgot_password.html",
+        context={},
+    )
+
+
+@router.get("/reset-password", response_class=HTMLResponse)
+def reset_password_page(
+    request: Request,
+    email: Optional[str] = None,
+    sent: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    user = get_current_user_optional(request, db)
+    if user:
+        return RedirectResponse(url="/dashboard", status_code=303)
+    success = (
+        "If an active account with that email exists, a 6-digit OTP has been sent."
+        if sent
+        else None
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="reset_password.html",
+        context={"email": email or "", "success": success},
+    )
 
 
 @router.get("/logout")
