@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, require_roles
 from backend.database import get_db
-from backend.model import Expense, Trip, User, Vehicle
+from backend.model import Expense, Fuel, Trip, User, Vehicle
 from backend.schemas import VehicleCreate, VehicleOut, VehicleUpdate
 
 ALLOWED_VEHICLE_STATUSES = ("Available", "On Trip", "Maintenance", "Inactive")
@@ -27,10 +27,19 @@ def _has_active_trip(db: Session, vehicle_id: int) -> bool:
 
 
 def delete_vehicle_record(db: Session, vehicle: Vehicle) -> None:
-    """Safely detach non-cascaded expenses before deleting a vehicle."""
+    """Safely detach non-cascaded or cross-table FK references before deleting a vehicle."""
+    trip_ids = [row[0] for row in db.query(Trip.id).filter(Trip.vehicle_id == vehicle.id).all()]
+    if trip_ids:
+        db.query(Fuel).filter(Fuel.trip_id.in_(trip_ids)).update(
+            {"trip_id": None}, synchronize_session=False
+        )
+        db.query(Expense).filter(Expense.trip_id.in_(trip_ids)).update(
+            {"trip_id": None}, synchronize_session=False
+        )
     db.query(Expense).filter(Expense.vehicle_id == vehicle.id).update(
         {"vehicle_id": None}, synchronize_session=False
     )
+    db.flush()
     db.delete(vehicle)
     db.commit()
 

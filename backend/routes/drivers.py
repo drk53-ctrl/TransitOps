@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, require_roles
 from backend.database import get_db
-from backend.model import Driver, Trip, User
+from backend.model import Driver, Expense, Fuel, Trip, User
 from backend.schemas import DriverCreate, DriverOut, DriverUpdate
 
 ALLOWED_DRIVER_STATUSES = ("Available", "On Trip", "Inactive")
@@ -25,6 +25,21 @@ def _driver_has_active_trip(db: Session, driver_id: int) -> bool:
         .first()
         is not None
     )
+
+
+def delete_driver_record(db: Session, driver: Driver) -> None:
+    """Safely detach trip-linked fuel/expense references before deleting a driver."""
+    trip_ids = [row[0] for row in db.query(Trip.id).filter(Trip.driver_id == driver.id).all()]
+    if trip_ids:
+        db.query(Fuel).filter(Fuel.trip_id.in_(trip_ids)).update(
+            {"trip_id": None}, synchronize_session=False
+        )
+        db.query(Expense).filter(Expense.trip_id.in_(trip_ids)).update(
+            {"trip_id": None}, synchronize_session=False
+        )
+    db.flush()
+    db.delete(driver)
+    db.commit()
 
 
 @router.get("", response_model=list[DriverOut])
@@ -220,6 +235,5 @@ def delete_driver(
             detail="Cannot delete a driver who is currently On Trip.",
         )
 
-    db.delete(driver)
-    db.commit()
+    delete_driver_record(db, driver)
     return {"message": "Driver deleted successfully."}

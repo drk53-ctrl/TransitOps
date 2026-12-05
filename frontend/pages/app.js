@@ -355,7 +355,7 @@
                             <button class="btn-sm btn-secondary" data-edit-veh="${v.id}">Edit</button>
                             <button class="btn-sm btn-danger" data-del-veh="${v.id}">Delete</button>
                         </td>` : ""}
-                    </tr>`).join("") || '<tr><td colspan="7">No vehicles found.</td></tr>'}
+                    </tr>`).join("") || `<tr><td colspan="${canEdit ? 7 : 6}">No vehicles found.</td></tr>`}
                 </tbody>
             </table></div>
         `;
@@ -368,6 +368,9 @@
             });
         document.getElementById("veh-apply-filter").onclick = applyFilter;
         document.getElementById("veh-status-filter").onchange = applyFilter;
+        document.getElementById("veh-search").onkeydown = (e) => {
+            if (e.key === "Enter") applyFilter();
+        };
 
         const form = document.getElementById("spa-vehicle-form");
         if (form) {
@@ -508,7 +511,7 @@
                                 <button class="btn-sm btn-danger" data-del-drv="${d.id}">Delete</button>
                             </td>` : ""}
                         </tr>`;
-                    }).join("") || '<tr><td colspan="7">No drivers found.</td></tr>'}
+                    }).join("") || `<tr><td colspan="${canEdit ? 7 : 6}">No drivers found.</td></tr>`}
                 </tbody>
             </table></div>
         `;
@@ -521,6 +524,9 @@
             });
         document.getElementById("drv-apply-filter").onclick = applyFilter;
         document.getElementById("drv-status-filter").onchange = applyFilter;
+        document.getElementById("drv-search").onkeydown = (e) => {
+            if (e.key === "Enter") applyFilter();
+        };
 
         const form = document.getElementById("spa-driver-form");
         if (form) {
@@ -687,6 +693,9 @@
             });
         document.getElementById("trip-apply-filter").onclick = applyFilter;
         document.getElementById("trip-status-filter").onchange = applyFilter;
+        document.getElementById("trip-search").onkeydown = (e) => {
+            if (e.key === "Enter") applyFilter();
+        };
 
         document.getElementById("spa-trip-form").onsubmit = async (e) => {
             e.preventDefault();
@@ -979,7 +988,7 @@
                 <h2>Add Fuel Log</h2>
                 <div class="form-grid">
                     <div><label>Vehicle *</label><select name="vehicle_id" required>${vehicles.map((v) => `<option value="${v.id}">${esc(v.vehicle_number)}</option>`).join("")}</select></div>
-                    <div><label>Linked Trip (optional)</label><select name="trip_id"><option value="">-- None --</option>${trips.slice(0, 25).map((t) => `<option value="${t.id}">#${t.id} (${esc(t.source)} &rarr; ${esc(t.destination)})</option>`).join("")}</select></div>
+                    <div><label>Linked Trip (optional)</label><select name="trip_id"><option value="">-- None --</option>${trips.slice(0, 25).map((t) => `<option value="${t.id}">#${t.id} · ${esc((vMap[t.vehicle_id] && vMap[t.vehicle_id].vehicle_number) || t.vehicle_id)} (${esc(t.source)} &rarr; ${esc(t.destination)})</option>`).join("")}</select></div>
                     <div><label>Quantity (L) *</label><input name="quantity" type="number" step="0.01" min="0.01" required></div>
                     <div><label>Cost (₹) *</label><input name="cost" type="number" step="0.01" min="0" required></div>
                     <div><label>Odometer (km)</label><input name="odometer" type="number" step="0.1" min="0"></div>
@@ -1000,7 +1009,7 @@
                         <td>${esc(f.station || "-")}</td>
                         <td>${esc(f.date)}</td>
                         ${canEdit ? `<td><button class="btn-sm btn-danger" data-del-fuel="${f.id}">Delete</button></td>` : ""}
-                    </tr>`).join("") || '<tr><td colspan="8">No fuel logs.</td></tr>'}
+                    </tr>`).join("") || `<tr><td colspan="${canEdit ? 8 : 7}">No fuel logs.</td></tr>`}
                 </tbody>
             </table></div>
         `;
@@ -1085,7 +1094,7 @@
                         <td>${esc(x.date)}</td>
                         <td>${esc(x.source_type || "manual")}</td>
                         ${canDelete ? `<td><button class="btn-sm btn-danger" data-del-exp="${x.id}">Delete</button></td>` : ""}
-                    </tr>`).join("") || '<tr><td colspan="7">No expenses yet.</td></tr>'}
+                    </tr>`).join("") || `<tr><td colspan="${canDelete ? 7 : 6}">No expenses yet.</td></tr>`}
                 </tbody>
             </table></div>
         `;
@@ -1567,6 +1576,15 @@
             e.preventDefault();
             navigate(a.dataset.view);
         };
+    });
+
+    window.addEventListener("hashchange", () => {
+        if (state.token && state.user) {
+            const hashView = window.location.hash.replace("#", "") || "dashboard";
+            if (hashView !== state.view) {
+                navigate(hashView);
+            }
+        }
     });
 
     pingBackend();

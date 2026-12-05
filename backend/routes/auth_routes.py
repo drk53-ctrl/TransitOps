@@ -249,6 +249,7 @@ def forgot_password_submit(
     request: Request,
     email: str = Form(...),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("forgot_password_web", max_requests=10, window_seconds=300)),
 ):
     ok, msg, code = request_password_reset(db, email)
     if not ok:
@@ -273,6 +274,7 @@ def reset_password_submit(
     new_password: str = Form(...),
     confirm_password: str = Form(...),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("reset_password_web", max_requests=15, window_seconds=300)),
 ):
     ok, msg, code = reset_password_with_otp(
         db=db,

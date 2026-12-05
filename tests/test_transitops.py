@@ -1016,26 +1016,32 @@ class TransitOpsVerificationTest(unittest.TestCase):
             db.close()
 
     def test_security_profile_database_and_fk_improvements(self):
-        from sqlalchemy import create_engine, text
+        from sqlalchemy import create_engine, event, text
         from sqlalchemy.orm import sessionmaker
 
         from backend.database import Base, ensure_schema_columns, normalize_database_url
         from backend.main import health_details
-        from backend.model import Expense, Fuel, Trip, User, Vehicle
+        from backend.model import Driver, Expense, Fuel, Maintenance, Trip, User, Vehicle
         from backend.rate_limit import SlidingWindowRateLimiter
         from backend.routes import (
             auth_routes,
+            drivers as drivers_api,
             expenses as expenses_api,
             fuel as fuel_api,
+            maintenance as maint_api,
             trips as trips_api,
             users as users_api,
             vehicles as vehicles_api,
         )
         from backend.schemas import (
             ChangePasswordRequest,
+            DriverCreate,
             ExpenseCreate,
             ExpenseUpdate,
             FuelCreate,
+            MaintenanceCreate,
+            MaintenanceUpdate,
+            TripCompleteRequest,
             TripCreate,
             UserCreate,
             UserProfileUpdate,
@@ -1079,13 +1085,20 @@ class TransitOpsVerificationTest(unittest.TestCase):
         self.assertEqual(details["database"], "ok")
         self.assertIn("email_configured", details)
 
-        # 4. Isolated DB tests for RBAC, last-Admin protection, >72-byte passwords, profile, and FK deletes
+        # 4. Isolated DB tests with PRAGMA foreign_keys=ON for RBAC, profile, and FK-safe deletes
         sec_tmp = tempfile.mkdtemp(prefix="transitops_sec_")
         try:
             sec_eng = create_engine(
                 f"sqlite:///{(Path(sec_tmp) / 'sec.db').as_posix()}",
                 connect_args={"check_same_thread": False},
             )
+
+            @event.listens_for(sec_eng, "connect")
+            def _fk_on(dbapi_conn, _rec):
+                cur = dbapi_conn.cursor()
+                cur.execute("PRAGMA foreign_keys=ON")
+                cur.close()
+
             Base.metadata.create_all(bind=sec_eng)
             SecSession = sessionmaker(autocommit=False, autoflush=False, bind=sec_eng)
             db = SecSession()
@@ -1177,10 +1190,79 @@ class TransitOpsVerificationTest(unittest.TestCase):
                     )
                 self.assertEqual(ctx.exception.status_code, 400)
 
-                # Deleting vehicle detaches expense cleanly
+                # Deleting vehicle detaches trip/vehicle expenses cleanly under PRAGMA foreign_keys=ON
+                drv = drivers_api.create_driver(
+                    DriverCreate(
+                        name="FK Test Driver",
+                        license_number="DL-FK-001",
+                        license_expiry=date.today() + timedelta(days=60),
+                    ),
+                    db=db,
+                    _=u1,
+                )
+                trip_fk = trips_api.create_trip(
+                    TripCreate(
+                        vehicle_id=veh.id,
+                        driver_id=drv.id,
+                        source="Origin",
+                        destination="Dest",
+                        cargo_weight=100,
+                        toll_cost=150,
+                        status="Running",
+                    ),
+                    db=db,
+                    _=u1,
+                )
+                maint_fk = maint_api.create_maintenance(
+                    MaintenanceCreate(vehicle_id=veh.id, cost=200, status="Completed"),
+                    db=db,
+                    _=u1,
+                )
+                # Cannot reopen maintenance while vehicle is On Trip
+                with self.assertRaises(HTTPException) as ctx:
+                    maint_api.update_maintenance(
+                        maint_fk.id, MaintenanceUpdate(status="Pending"), db=db, _=u1
+                    )
+                self.assertEqual(ctx.exception.status_code, 400)
+
+                trips_api.complete_trip(
+                    trip_fk.id,
+                    body=TripCompleteRequest(end_odometer=120, fuel_used=15, fuel_cost=1200),
+                    db=db,
+                    _=u1,
+                )
+
                 vehicles_api.delete_vehicle(veh.id, db=db, _=u1)
                 db.refresh(synced_exp)
                 self.assertIsNone(synced_exp.vehicle_id)
+
+                # Deleting driver with completed trips & linked fuel/expenses succeeds cleanly under FK
+                veh2 = vehicles_api.create_vehicle(
+                    VehicleCreate(vehicle_number="KA-88-SEC-2", vehicle_type="Van", capacity=1000),
+                    db=db,
+                    _=u1,
+                )
+                trip_fk2 = trips_api.create_trip(
+                    TripCreate(
+                        vehicle_id=veh2.id,
+                        driver_id=drv.id,
+                        source="A",
+                        destination="B",
+                        cargo_weight=50,
+                        toll_cost=90,
+                        status="Running",
+                    ),
+                    db=db,
+                    _=u1,
+                )
+                trips_api.complete_trip(
+                    trip_fk2.id,
+                    body=TripCompleteRequest(end_odometer=50, fuel_used=5, fuel_cost=450),
+                    db=db,
+                    _=u1,
+                )
+                drivers_api.delete_driver(drv.id, db=db, _=u1)
+                self.assertIsNone(db.query(Driver).filter(Driver.id == drv.id).first())
             finally:
                 db.close()
                 sec_eng.dispose()
