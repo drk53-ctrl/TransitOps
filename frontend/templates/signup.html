@@ -20,14 +20,11 @@
             <input type="email" name="email" placeholder="you@company.com" required>
 
             <label>Password</label>
-            <input type="password" name="password" minlength="4" required>
+            <input type="password" name="password" minlength="4" maxlength="72" placeholder="4 to 72 characters" required>
 
-            <label>Role</label>
-            <select name="role">
-                <option value="Staff">Staff</option>
-                <option value="Manager">Manager</option>
-                <option value="Admin">Admin</option>
-            </select>
+            <p style="margin-top:10px;font-size:12px;color:#64748b;">
+                The first account registered on a new instance receives Admin access; additional signups join as Staff.
+            </p>
 
             <button type="submit">Create Account</button>
         </form>

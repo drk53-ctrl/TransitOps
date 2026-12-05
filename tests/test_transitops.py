@@ -75,6 +75,9 @@ class TransitOpsVerificationTest(unittest.TestCase):
             asyncio.run(self.app(make_request("/api/health").scope, receive, send))
 
         self.assertEqual(messages[0]["status"], 200)
+        resp_headers = {k.lower(): v for k, v in messages[0]["headers"]}
+        self.assertEqual(resp_headers.get(b"x-content-type-options"), b"nosniff")
+        self.assertEqual(resp_headers.get(b"x-frame-options"), b"DENY")
         self.assertEqual(json.loads(messages[-1]["body"]), {"status": "ok", "service": "TransitOps"})
 
     def test_empty_database_pages_and_apis(self):
@@ -186,21 +189,45 @@ class TransitOpsVerificationTest(unittest.TestCase):
             existing_users = db.query(User).all()
             self.assertEqual(len(existing_users), 0)
 
-            # 2. Signup Staff, Manager, Admin & login
-            for email, role in [
-                ("staff1@transitops.test", "Staff"),
-                ("mgr1@transitops.test", "Manager"),
-                ("admin1@transitops.test", "Admin"),
-            ]:
-                resp = auth_routes.signup(
-                    request=req("/auth/signup", "POST"),
-                    email=email,
+            # 2. First signup bootstraps Admin; subsequent public signups are forced to Staff
+            resp_admin = auth_routes.signup(
+                request=req("/auth/signup", "POST"),
+                email="admin1@transitops.test",
+                password="Password123",
+                role="Staff",
+                full_name="Test Admin",
+                db=db,
+            )
+            self.assertEqual(resp_admin.status_code, 303)
+
+            resp_staff = auth_routes.signup(
+                request=req("/auth/signup", "POST"),
+                email="staff1@transitops.test",
+                password="Password123",
+                role="Admin",  # Attempted privilege escalation must be ignored
+                full_name="Test Staff",
+                db=db,
+            )
+            self.assertEqual(resp_staff.status_code, 303)
+
+            admin_tok = auth_routes.login_for_access_token(
+                username="admin1@transitops.test", password="Password123", db=db
+            )["access_token"]
+            admin_user = get_current_user_optional(req(token=admin_tok), db)
+            self.assertEqual(admin_user.role, "Admin")
+
+            # Admin creates Manager user via User Management API
+            mgr_created = users_api.create_user(
+                UserCreate(
+                    email="mgr1@transitops.test",
                     password="Password123",
-                    role=role,
-                    full_name=f"Test {role}",
-                    db=db,
-                )
-                self.assertEqual(resp.status_code, 303)
+                    role="Manager",
+                    full_name="Test Manager",
+                ),
+                db=db,
+                _=admin_user,
+            )
+            self.assertEqual(mgr_created.role, "Manager")
 
             staff_tok = auth_routes.login_for_access_token(
                 username="staff1@transitops.test", password="Password123", db=db
@@ -208,15 +235,13 @@ class TransitOpsVerificationTest(unittest.TestCase):
             mgr_tok = auth_routes.login_for_access_token(
                 username="mgr1@transitops.test", password="Password123", db=db
             )["access_token"]
-            admin_tok = auth_routes.login_for_access_token(
-                username="admin1@transitops.test", password="Password123", db=db
-            )["access_token"]
 
             staff_user = get_current_user_optional(req(token=staff_tok), db)
             mgr_user = get_current_user_optional(req(token=mgr_tok), db)
-            admin_user = get_current_user_optional(req(token=admin_tok), db)
             self.assertIsNotNone(staff_user)
+            self.assertEqual(staff_user.role, "Staff")
             self.assertIsNotNone(mgr_user)
+            self.assertEqual(mgr_user.role, "Manager")
             self.assertIsNotNone(admin_user)
 
             # 3. RBAC enforcement checks
@@ -737,7 +762,8 @@ class TransitOpsVerificationTest(unittest.TestCase):
             connection.close.assert_called_once()
 
             response.status = 403
-            with self.assertRaisesRegex(EmailDeliveryError, "HTTP 403"):
+            response.read.return_value = b'{"message": "Domain not verified"}'
+            with self.assertRaisesRegex(EmailDeliveryError, r"HTTP 403\): Domain not verified"):
                 send_otp_email("operator@example.test", "102030")
 
     def test_forgot_password_otp_and_smtp_flow(self):
@@ -988,6 +1014,178 @@ class TransitOpsVerificationTest(unittest.TestCase):
                 self.assertEqual(get_smtp_settings()["password"], "abcdefghijklmnop")
         finally:
             db.close()
+
+    def test_security_profile_database_and_fk_improvements(self):
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.orm import sessionmaker
+
+        from backend.database import Base, ensure_schema_columns, normalize_database_url
+        from backend.main import health_details
+        from backend.model import Expense, Fuel, Trip, User, Vehicle
+        from backend.rate_limit import SlidingWindowRateLimiter
+        from backend.routes import (
+            auth_routes,
+            expenses as expenses_api,
+            fuel as fuel_api,
+            trips as trips_api,
+            users as users_api,
+            vehicles as vehicles_api,
+        )
+        from backend.schemas import (
+            ChangePasswordRequest,
+            ExpenseCreate,
+            ExpenseUpdate,
+            FuelCreate,
+            TripCreate,
+            UserCreate,
+            UserProfileUpdate,
+            UserUpdate,
+            VehicleCreate,
+        )
+
+        # 1. Database URL normalization & inspector-based schema migration
+        self.assertEqual(
+            normalize_database_url("postgres://user:pass@host:5432/transitops"),
+            "postgresql://user:pass@host:5432/transitops",
+        )
+        mig_tmp = tempfile.mkdtemp(prefix="transitops_mig_")
+        try:
+            mig_eng = create_engine(
+                f"sqlite:///{(Path(mig_tmp) / 'legacy.db').as_posix()}",
+                connect_args={"check_same_thread": False},
+            )
+            with mig_eng.begin() as conn:
+                conn.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR, password VARCHAR, role VARCHAR)"))
+            ensure_schema_columns(mig_eng)
+            with mig_eng.connect() as conn:
+                cols = {row[1] for row in conn.execute(text("PRAGMA table_info(users)")).fetchall()}
+            self.assertIn("full_name", cols)
+            self.assertIn("is_active", cols)
+            mig_eng.dispose()
+        finally:
+            shutil.rmtree(mig_tmp, ignore_errors=True)
+
+        # 2. Rate limiter check
+        limiter = SlidingWindowRateLimiter()
+        limiter.check("login:1.2.3.4", max_requests=2, window_seconds=60)
+        limiter.check("login:1.2.3.4", max_requests=2, window_seconds=60)
+        with self.assertRaises(HTTPException) as ctx:
+            limiter.check("login:1.2.3.4", max_requests=2, window_seconds=60)
+        self.assertEqual(ctx.exception.status_code, 429)
+
+        # 3. Health details does not expose secrets
+        details = health_details()
+        self.assertEqual(details["status"], "ok")
+        self.assertEqual(details["database"], "ok")
+        self.assertIn("email_configured", details)
+
+        # 4. Isolated DB tests for RBAC, last-Admin protection, >72-byte passwords, profile, and FK deletes
+        sec_tmp = tempfile.mkdtemp(prefix="transitops_sec_")
+        try:
+            sec_eng = create_engine(
+                f"sqlite:///{(Path(sec_tmp) / 'sec.db').as_posix()}",
+                connect_args={"check_same_thread": False},
+            )
+            Base.metadata.create_all(bind=sec_eng)
+            SecSession = sessionmaker(autocommit=False, autoflush=False, bind=sec_eng)
+            db = SecSession()
+            try:
+                # First user becomes Admin regardless of requested role
+                u1 = auth_routes.api_signup(
+                    UserCreate(email="soleadmin@transitops.test", password="Password123", role="Staff"),
+                    db=db,
+                )
+                self.assertEqual(u1.role, "Admin")
+
+                # Second user requesting Admin is forced to Staff
+                u2 = auth_routes.api_signup(
+                    UserCreate(email="escalate@transitops.test", password="Password123", role="Admin"),
+                    db=db,
+                )
+                self.assertEqual(u2.role, "Staff")
+
+                # Sole active Admin cannot be demoted
+                with self.assertRaises(HTTPException) as ctx:
+                    users_api.update_user(u1.id, UserUpdate(role="Staff"), db=db, current_user=u1)
+                self.assertEqual(ctx.exception.status_code, 400)
+
+                # >72 byte password rejected cleanly
+                with self.assertRaises(HTTPException) as ctx:
+                    users_api.create_user(
+                        UserCreate(email="longpwd@transitops.test", password="A" * 80, role="Staff"),
+                        db=db,
+                        _=u1,
+                    )
+                self.assertEqual(ctx.exception.status_code, 400)
+
+                # Self-service profile update & change password
+                updated_me = auth_routes.update_current_user(
+                    UserProfileUpdate(full_name="Chief Admin"), db=db, current_user=u1
+                )
+                self.assertEqual(updated_me.full_name, "Chief Admin")
+
+                with self.assertRaises(HTTPException) as ctx:
+                    auth_routes.change_password(
+                        ChangePasswordRequest(
+                            current_password="WrongPassword",
+                            new_password="NewPassword123",
+                            confirm_password="NewPassword123",
+                        ),
+                        db=db,
+                        current_user=u1,
+                    )
+                self.assertEqual(ctx.exception.status_code, 400)
+
+                pwd_res = auth_routes.change_password(
+                    ChangePasswordRequest(
+                        current_password="Password123",
+                        new_password="NewPassword123",
+                        confirm_password="NewPassword123",
+                    ),
+                    db=db,
+                    current_user=u1,
+                )
+                self.assertIn("updated", pwd_res["message"].lower())
+
+                # Fuel trip validation + synced expense edit guard + FK-safe vehicle/trip delete
+                veh = vehicles_api.create_vehicle(
+                    VehicleCreate(vehicle_number="KA-88-SEC-1", vehicle_type="Truck", capacity=3000),
+                    db=db,
+                    _=u1,
+                )
+                with self.assertRaises(HTTPException) as ctx:
+                    fuel_api.create_fuel(
+                        FuelCreate(vehicle_id=veh.id, trip_id=99999, quantity=10, cost=900),
+                        db=db,
+                        _=u1,
+                    )
+                self.assertEqual(ctx.exception.status_code, 404)
+
+                fuel_rec = fuel_api.create_fuel(
+                    FuelCreate(vehicle_id=veh.id, quantity=20, cost=1800),
+                    db=db,
+                    _=u1,
+                )
+                synced_exp = db.query(Expense).filter(
+                    Expense.source_type == "fuel", Expense.source_id == fuel_rec.id
+                ).first()
+                self.assertIsNotNone(synced_exp)
+
+                with self.assertRaises(HTTPException) as ctx:
+                    expenses_api.update_expense(
+                        synced_exp.id, ExpenseUpdate(amount=999), db=db, _=u1
+                    )
+                self.assertEqual(ctx.exception.status_code, 400)
+
+                # Deleting vehicle detaches expense cleanly
+                vehicles_api.delete_vehicle(veh.id, db=db, _=u1)
+                db.refresh(synced_exp)
+                self.assertIsNone(synced_exp.vehicle_id)
+            finally:
+                db.close()
+                sec_eng.dispose()
+        finally:
+            shutil.rmtree(sec_tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -47,4 +47,12 @@ def dashboard(
             }
             for item in data["upcoming_maintenance"]
         ],
+        "expired_license_drivers": [
+            {"id": d.id, "name": d.name, "license_expiry": d.license_expiry}
+            for d in data["expired_license_drivers"]
+        ],
+        "expiring_license_drivers": [
+            {"id": d.id, "name": d.name, "license_expiry": d.license_expiry}
+            for d in data["expiring_license_drivers"]
+        ],
     }

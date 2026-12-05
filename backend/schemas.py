@@ -1,7 +1,13 @@
 import datetime as dt
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+VehicleStatus = Literal["Available", "On Trip", "Maintenance", "Inactive"]
+DriverStatus = Literal["Available", "On Trip", "Inactive"]
+TripStatus = Literal["Running", "Dispatched", "Scheduled", "Draft", "Completed", "Cancelled"]
+MaintenanceStatus = Literal["Pending", "In Progress", "Completed"]
 
 
 class Token(BaseModel):
@@ -26,6 +32,16 @@ class VerifyOTPRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     email: str
     otp: str
+    new_password: str
+    confirm_password: Optional[str] = None
+
+
+class UserProfileUpdate(BaseModel):
+    full_name: Optional[str] = None
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
     new_password: str
     confirm_password: Optional[str] = None
 
@@ -64,7 +80,7 @@ class VehicleBase(BaseModel):
     capacity: Optional[float] = Field(default=None, ge=0)
     odometer: Optional[float] = Field(default=0.0, ge=0)
     acquisition_cost: Optional[float] = Field(default=0.0, ge=0)
-    status: Optional[str] = "Available"
+    status: Optional[VehicleStatus] = "Available"
 
 
 class VehicleCreate(VehicleBase):
@@ -79,7 +95,7 @@ class VehicleUpdate(BaseModel):
     capacity: Optional[float] = Field(default=None, ge=0)
     odometer: Optional[float] = Field(default=None, ge=0)
     acquisition_cost: Optional[float] = Field(default=None, ge=0)
-    status: Optional[str] = None
+    status: Optional[VehicleStatus] = None
 
 
 class VehicleOut(VehicleBase):
@@ -98,7 +114,7 @@ class DriverBase(BaseModel):
     safety_score: Optional[float] = Field(default=100.0, ge=0, le=100)
     incident_count: Optional[int] = Field(default=0, ge=0)
     safety_notes: Optional[str] = None
-    status: Optional[str] = "Available"
+    status: Optional[DriverStatus] = "Available"
 
 
 class DriverCreate(DriverBase):
@@ -114,7 +130,7 @@ class DriverUpdate(BaseModel):
     safety_score: Optional[float] = Field(default=None, ge=0, le=100)
     incident_count: Optional[int] = Field(default=None, ge=0)
     safety_notes: Optional[str] = None
-    status: Optional[str] = None
+    status: Optional[DriverStatus] = None
 
 
 class DriverOut(DriverBase):
@@ -136,7 +152,7 @@ class TripBase(BaseModel):
     toll_cost: Optional[float] = Field(default=0.0, ge=0)
     revenue: Optional[float] = Field(default=0.0, ge=0)
     notes: Optional[str] = None
-    status: Optional[str] = "Running"
+    status: Optional[TripStatus] = "Running"
 
 
 class TripCreate(TripBase):
@@ -153,7 +169,7 @@ class TripUpdate(BaseModel):
     toll_cost: Optional[float] = Field(default=None, ge=0)
     revenue: Optional[float] = Field(default=None, ge=0)
     notes: Optional[str] = None
-    status: Optional[str] = None
+    status: Optional[TripStatus] = None
     end_time: Optional[dt.datetime] = None
 
 
@@ -185,7 +201,7 @@ class MaintenanceBase(BaseModel):
     service_date: Optional[dt.date] = None
     next_service_date: Optional[dt.date] = None
     cost: Optional[float] = Field(default=0.0, ge=0)
-    status: Optional[str] = "Pending"
+    status: Optional[MaintenanceStatus] = "Pending"
 
 
 class MaintenanceCreate(MaintenanceBase):
@@ -198,7 +214,7 @@ class MaintenanceUpdate(BaseModel):
     service_date: Optional[dt.date] = None
     next_service_date: Optional[dt.date] = None
     cost: Optional[float] = Field(default=None, ge=0)
-    status: Optional[str] = None
+    status: Optional[MaintenanceStatus] = None
 
 
 class MaintenanceOut(MaintenanceBase):

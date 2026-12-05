@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -7,7 +8,11 @@ from backend.auth import get_current_user, require_roles
 from backend.database import get_db
 from backend.model import Fuel, User, Vehicle
 from backend.schemas import FuelCreate, FuelOut, FuelUpdate
-from backend.services.expense_service import delete_source_expense, sync_source_expense
+from backend.services.fuel_service import (
+    create_fuel_service,
+    delete_fuel_service,
+    update_fuel_service,
+)
 
 router = APIRouter(
     prefix="/api/fuel",
@@ -17,10 +22,21 @@ router = APIRouter(
 
 @router.get("", response_model=list[FuelOut])
 def get_fuel_records(
+    vehicle_id: Optional[int] = None,
+    limit: Optional[int] = None,
+    offset: int = 0,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    return db.query(Fuel).order_by(Fuel.id.desc()).all()
+    query = db.query(Fuel)
+    if vehicle_id is not None:
+        query = query.filter(Fuel.vehicle_id == vehicle_id)
+    query = query.order_by(Fuel.date.desc(), Fuel.id.desc())
+    if offset > 0:
+        query = query.offset(offset)
+    if limit is not None and limit > 0:
+        query = query.limit(limit)
+    return query.all()
 
 
 @router.get("/today", response_model=list[FuelOut])
@@ -87,36 +103,9 @@ def create_fuel(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    vehicle = db.query(Vehicle).filter(Vehicle.id == data.vehicle_id).first()
-    if not vehicle:
-        raise HTTPException(status_code=404, detail="Vehicle not found")
-
-    payload = data.model_dump()
-    if not payload.get("date"):
-        payload["date"] = date.today()
-
-    fuel = Fuel(**payload)
-    db.add(fuel)
-    db.flush()
-
-    if fuel.odometer is not None and fuel.odometer > (vehicle.odometer or 0.0):
-        vehicle.odometer = fuel.odometer
-
-    sync_source_expense(
-        db=db,
-        source_type="fuel",
-        source_id=fuel.id,
-        category="Fuel",
-        amount=fuel.cost,
-        expense_date=fuel.date,
-        description=f"Fuel ({fuel.quantity} L) for {vehicle.vehicle_number}"
-        + (f" at {fuel.station}" if fuel.station else ""),
-        vehicle_id=vehicle.id,
-        trip_id=fuel.trip_id,
-    )
-
-    db.commit()
-    db.refresh(fuel)
+    fuel, err, status_code = create_fuel_service(db, data)
+    if err:
+        raise HTTPException(status_code=status_code, detail=err)
     return fuel
 
 
@@ -127,31 +116,9 @@ def update_fuel(
     db: Session = Depends(get_db),
     _: User = Depends(require_roles("Admin", "Manager")),
 ):
-    fuel = db.query(Fuel).filter(Fuel.id == fuel_id).first()
-    if not fuel:
-        raise HTTPException(status_code=404, detail="Fuel record not found")
-
-    values = data.model_dump(exclude_unset=True)
-    for key, value in values.items():
-        setattr(fuel, key, value)
-
-    vehicle = db.query(Vehicle).filter(Vehicle.id == fuel.vehicle_id).first()
-    if vehicle:
-        sync_source_expense(
-            db=db,
-            source_type="fuel",
-            source_id=fuel.id,
-            category="Fuel",
-            amount=fuel.cost,
-            expense_date=fuel.date,
-            description=f"Fuel ({fuel.quantity} L) for {vehicle.vehicle_number}"
-            + (f" at {fuel.station}" if fuel.station else ""),
-            vehicle_id=vehicle.id,
-            trip_id=fuel.trip_id,
-        )
-
-    db.commit()
-    db.refresh(fuel)
+    fuel, err, status_code = update_fuel_service(db, fuel_id, data)
+    if err:
+        raise HTTPException(status_code=status_code, detail=err)
     return fuel
 
 
@@ -161,11 +128,7 @@ def delete_fuel(
     db: Session = Depends(get_db),
     _: User = Depends(require_roles("Admin", "Manager")),
 ):
-    fuel = db.query(Fuel).filter(Fuel.id == fuel_id).first()
-    if not fuel:
-        raise HTTPException(status_code=404, detail="Fuel record not found")
-
-    delete_source_expense(db, "fuel", fuel.id)
-    db.delete(fuel)
-    db.commit()
+    ok, err = delete_fuel_service(db, fuel_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=err)
     return {"message": "Fuel record deleted successfully."}

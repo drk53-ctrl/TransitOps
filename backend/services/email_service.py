@@ -60,6 +60,23 @@ def send_otp_email(to_email: str, otp_code: str, expire_minutes: int = 10) -> No
     _send_with_smtp(to_email, subject, text_body, html_body)
 
 
+def _extract_resend_error(raw_body: bytes) -> str:
+    if not raw_body:
+        return ""
+    text = raw_body.decode("utf-8", errors="replace").strip()
+    if not text:
+        return ""
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            detail = parsed.get("message") or parsed.get("error") or parsed.get("name")
+            if detail:
+                return str(detail)[:300]
+    except (ValueError, TypeError):
+        pass
+    return text[:300]
+
+
 def _send_with_resend(to_email: str, subject: str, text_body: str, html_body: str) -> None:
     api_key = os.getenv("RESEND_API_KEY", "").strip()
     sender = os.getenv("RESEND_FROM_EMAIL", "").strip()
@@ -73,7 +90,10 @@ def _send_with_resend(to_email: str, subject: str, text_body: str, html_body: st
         connection.request("POST", "/emails", body=payload, headers=headers)
         with connection.getresponse() as response:
             if not 200 <= response.status < 300:
-                raise EmailDeliveryError(f"Resend rejected the OTP message (HTTP {response.status}).")
+                raw_body = response.read()
+                detail = _extract_resend_error(raw_body)
+                suffix = f": {detail}" if detail else "."
+                raise EmailDeliveryError(f"Resend rejected the OTP message (HTTP {response.status}){suffix}")
     except (HTTPException, OSError) as exc:
         raise EmailDeliveryError(f"Resend connection failed ({type(exc).__name__}).") from None
     finally:

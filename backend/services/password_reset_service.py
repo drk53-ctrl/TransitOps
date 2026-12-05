@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 from sqlalchemy import case
 from sqlalchemy.orm import Session
 
-from backend.auth import SECRET_KEY, hash_password
+from backend.auth import SECRET_KEY, hash_password, validate_password_strength
 from backend.config import get_otp_settings
 from backend.model import PasswordResetOTP, User
 from backend.services.email_service import EmailConfigurationError, EmailDeliveryError, send_otp_email
@@ -73,11 +73,16 @@ def request_password_reset(db: Session, email: str) -> Tuple[bool, str, int]:
         if cooldown > 0 and elapsed < cooldown:
             return True, GENERIC_RESET_SENT_MSG, 200
 
-    # Invalidate previous unused OTPs for this user
+    # Invalidate previous unused OTPs and prune old expired/used OTPs for this user
     db.query(PasswordResetOTP).filter(
         PasswordResetOTP.user_id == user.id,
         PasswordResetOTP.is_used == 0,
     ).update({"is_used": 1})
+    db.query(PasswordResetOTP).filter(
+        PasswordResetOTP.user_id == user.id,
+        PasswordResetOTP.is_used == 1,
+        PasswordResetOTP.created_at < now - timedelta(days=1),
+    ).delete(synchronize_session=False)
 
     otp_code = generate_otp()
     expires_at = now + timedelta(minutes=otp_cfg["expire_minutes"])
@@ -175,10 +180,9 @@ def reset_password_with_otp(
     """Verify OTP and reset the user's password."""
     if confirm_password is not None and new_password != confirm_password:
         return False, "Passwords do not match.", 400
-    if not new_password or len(new_password) < 4:
-        return False, "Password must be at least 4 characters.", 400
-    if len(new_password.encode("utf-8")) > 72:
-        return False, "Password must be 72 bytes or fewer.", 400
+    pwd_error = validate_password_strength(new_password)
+    if pwd_error:
+        return False, pwd_error, 400
 
     record, err, code = verify_password_reset_otp(db, email, otp)
     if err or not record:

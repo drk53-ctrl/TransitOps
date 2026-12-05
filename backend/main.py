@@ -7,9 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.database import Base, engine, ensure_schema_columns
+from backend.config import get_smtp_settings
+from backend.database import Base, SessionLocal, engine, ensure_schema_columns
 from backend.routes import (
     auth_routes,
     dashboard,
@@ -54,9 +56,72 @@ app.add_middleware(
 )
 
 
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware to inject standard security response headers."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                existing = {k.lower() for k, _ in headers}
+                for key, val in (
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+                ):
+                    if key not in existing:
+                        headers.append((key, val))
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+app.add_middleware(SecurityHeadersMiddleware)
+
+
 @app.get("/api/health")
 def health_check():
     return {"status": "ok", "service": "TransitOps"}
+
+
+@app.get("/api/health/details")
+def health_details():
+    db_status = "ok"
+    db = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_status = "error"
+    finally:
+        db.close()
+
+    provider = os.environ.get("OTP_EMAIL_PROVIDER", "smtp").strip().lower() or "smtp"
+    if provider == "resend":
+        email_configured = bool(
+            os.environ.get("RESEND_API_KEY", "").strip()
+            and os.environ.get("RESEND_FROM_EMAIL", "").strip()
+        )
+    elif provider == "smtp":
+        smtp_cfg = get_smtp_settings()
+        email_configured = bool(smtp_cfg["username"] and smtp_cfg["password"])
+    else:
+        email_configured = False
+
+    return {
+        "status": "ok" if db_status == "ok" else "degraded",
+        "service": "TransitOps",
+        "database": db_status,
+        "email_provider": provider,
+        "email_configured": email_configured,
+    }
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
