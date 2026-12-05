@@ -139,10 +139,17 @@ def update_maintenance(
         raise HTTPException(status_code=404, detail="Maintenance record not found")
 
     values = data.model_dump(exclude_unset=True)
+    vehicle = db.query(Vehicle).filter(Vehicle.id == record.vehicle_id).first()
+    next_status = values.get("status", record.status)
+    if vehicle and next_status in ("Pending", "In Progress") and vehicle.status == "On Trip":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Vehicle {vehicle.vehicle_number} is currently On Trip and cannot be put into maintenance.",
+        )
+
     for key, value in values.items():
         setattr(record, key, value)
 
-    vehicle = db.query(Vehicle).filter(Vehicle.id == record.vehicle_id).first()
     if vehicle:
         if record.status in ("Pending", "In Progress"):
             vehicle.status = "Maintenance"

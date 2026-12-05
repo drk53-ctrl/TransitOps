@@ -4,13 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TransitOps - Fleet Management Platform</title>
-    <link rel="stylesheet" href="./style.css?v=3">
+    <link rel="stylesheet" href="./style.css?v=5">
 </head>
 <body>
     <!-- Auth View -->
     <div id="auth-screen" class="auth-wrapper">
         <div class="auth-card">
-            <h1>TransitOps</h1>
+            <div class="auth-header-row">
+                <h1>TransitOps</h1>
+                <span id="auth-server-status" class="server-pill server-pill-waking">Connecting...</span>
+            </div>
             <p class="auth-subtitle" id="auth-subtitle">Sign in to manage fleet operations</p>
 
             <div id="auth-alert"></div>
@@ -37,14 +40,9 @@
                 <input type="email" id="signup-email" autocomplete="email" placeholder="you@company.com" required>
 
                 <label>Password</label>
-                <input type="password" id="signup-password" autocomplete="new-password" minlength="4" maxlength="72" required>
+                <input type="password" id="signup-password" autocomplete="new-password" minlength="4" maxlength="72" placeholder="4 to 72 characters" required>
 
-                <label>Role</label>
-                <select id="signup-role">
-                    <option value="Staff">Staff</option>
-                    <option value="Manager">Manager</option>
-                    <option value="Admin">Admin</option>
-                </select>
+                <p class="auth-hint">The first account registered on a new instance receives Admin access; additional signups join as Staff.</p>
 
                 <button type="submit" id="signup-submit-btn">Create Account</button>
             </form>
@@ -88,8 +86,11 @@
 
     <!-- Main App Layout -->
     <div id="app-screen" class="layout" style="display:none;">
-        <aside class="sidebar">
-            <h2>TransitOps</h2>
+        <aside class="sidebar" id="app-sidebar">
+            <div class="sidebar-top">
+                <h2>TransitOps</h2>
+                <button type="button" id="mobile-nav-close" class="mobile-close-btn" aria-label="Close navigation">&times;</button>
+            </div>
             <nav id="sidebar-nav">
                 <a href="#dashboard" data-view="dashboard" class="active">Dashboard</a>
                 <a href="#vehicles" data-view="vehicles">Vehicles</a>
@@ -106,8 +107,12 @@
 
         <main class="content">
             <header class="navbar">
-                <h3>Fleet &amp; Transport Operations</h3>
+                <div class="navbar-left">
+                    <button type="button" id="mobile-nav-toggle" class="mobile-menu-btn" aria-label="Open menu">&#9776;</button>
+                    <h3>Fleet &amp; Transport Operations</h3>
+                </div>
                 <div class="navbar-right">
+                    <span id="navbar-server-status" class="server-pill server-pill-online">Online</span>
                     <span id="navbar-user-info"></span>
                     <button id="logout-btn" class="logout-btn" type="button">Logout</button>
                 </div>
@@ -118,8 +123,20 @@
         </main>
     </div>
 
+    <!-- Reusable Modal Dialog -->
+    <div id="app-modal" class="modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2 id="modal-title">Edit</h2>
+                <button type="button" id="modal-close-btn" class="modal-close" aria-label="Close modal">&times;</button>
+            </div>
+            <div id="modal-alert"></div>
+            <div id="modal-body"></div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="./config.js?v=3"></script>
-    <script src="./app.js?v=3"></script>
+    <script src="./config.js?v=5"></script>
+    <script src="./app.js?v=5"></script>
 </body>
 </html>

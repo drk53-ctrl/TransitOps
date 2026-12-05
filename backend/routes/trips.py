@@ -1,12 +1,15 @@
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, require_roles
 from backend.database import get_db
-from backend.model import Trip, User
+from backend.model import Expense, Fuel, Trip, User
 from backend.schemas import TripCompleteRequest, TripCreate, TripOut, TripUpdate
+from backend.services.expense_service import delete_source_expense, sync_source_expense
 from backend.services.trip_service import (
     cancel_trip_service,
     complete_trip_service,
@@ -22,12 +25,46 @@ router = APIRouter(
 )
 
 
+def delete_trip_record(db: Session, trip: Trip) -> None:
+    """Cleanly remove or unlink trip-referenced records before deleting a trip."""
+    delete_source_expense(db, "trip_toll", trip.id)
+    db.query(Fuel).filter(Fuel.trip_id == trip.id).update(
+        {"trip_id": None}, synchronize_session=False
+    )
+    db.query(Expense).filter(Expense.trip_id == trip.id).update(
+        {"trip_id": None}, synchronize_session=False
+    )
+    db.delete(trip)
+    db.commit()
+
+
 @router.get("", response_model=list[TripOut])
 def get_trips(
+    status: Optional[str] = None,
+    vehicle_id: Optional[int] = None,
+    driver_id: Optional[int] = None,
+    search: Optional[str] = None,
+    limit: Optional[int] = None,
+    offset: int = 0,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    return db.query(Trip).order_by(Trip.id.desc()).all()
+    query = db.query(Trip)
+    if status and status != "All":
+        query = query.filter(Trip.status == status)
+    if vehicle_id is not None:
+        query = query.filter(Trip.vehicle_id == vehicle_id)
+    if driver_id is not None:
+        query = query.filter(Trip.driver_id == driver_id)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.filter(or_(Trip.source.ilike(term), Trip.destination.ilike(term)))
+    query = query.order_by(Trip.id.desc())
+    if offset > 0:
+        query = query.offset(offset)
+    if limit is not None and limit > 0:
+        query = query.limit(limit)
+    return query.all()
 
 
 @router.get("/status/active", response_model=list[TripOut])
@@ -134,8 +171,24 @@ def update_trip(
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
 
-    for key, value in data.model_dump(exclude_unset=True).items():
+    values = data.model_dump(exclude_unset=True)
+    for key, value in values.items():
         setattr(trip, key, value)
+
+    if "toll_cost" in values:
+        sync_source_expense(
+            db=db,
+            source_type="trip_toll",
+            source_id=trip.id,
+            category="Tolls",
+            amount=trip.toll_cost,
+            expense_date=(trip.end_time or trip.start_time or date.today()).date()
+            if hasattr(trip.end_time or trip.start_time, "date")
+            else date.today(),
+            description=f"Trip #{trip.id} tolls ({trip.source} -> {trip.destination})",
+            vehicle_id=trip.vehicle_id,
+            trip_id=trip.id,
+        )
 
     db.commit()
     db.refresh(trip)
@@ -154,6 +207,5 @@ def delete_trip(
     if trip.status in ("Running", "Dispatched"):
         raise HTTPException(status_code=400, detail="Cannot delete a currently running trip. Cancel or complete it first.")
 
-    db.delete(trip)
-    db.commit()
+    delete_trip_record(db, trip)
     return {"message": "Trip deleted successfully."}

@@ -7,16 +7,19 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
-from backend.auth import VALID_ROLES, get_current_user_optional, hash_password
+from backend.auth import VALID_ROLES, get_current_user_optional, hash_password, validate_password_strength
 from backend.database import get_db
 from backend.model import Driver, Expense, Fuel, Maintenance, Trip, User, Vehicle
+from backend.routes.drivers import _driver_has_active_trip, delete_driver_record
+from backend.routes.trips import delete_trip_record
+from backend.routes.users import would_remove_last_active_admin
+from backend.routes.vehicles import _has_active_trip, delete_vehicle_record
 from backend.schemas import FuelCreate, MaintenanceCreate, TripCreate
 from backend.services.analytics_service import get_dashboard_data, get_reports_analytics
 from backend.services.expense_service import (
-    delete_source_expense,
     get_expense_breakdown,
-    sync_source_expense,
 )
+from backend.services.fuel_service import create_fuel_service, delete_fuel_service
 from backend.services.maintenance_service import (
     complete_maintenance_service,
     create_maintenance_service,
@@ -342,6 +345,18 @@ def edit_vehicle_submit(
             status_code=400,
         )
 
+    if status != "On Trip" and _has_active_trip(db, vehicle_id):
+        return templates.TemplateResponse(
+            request=request,
+            name="vehicles/edit.html",
+            context={
+                "user": user,
+                "vehicle": vehicle,
+                "error": "Cannot change vehicle status while it has an active trip.",
+            },
+            status_code=400,
+        )
+
     vehicle.vehicle_number = clean_num
     vehicle.vehicle_type = vehicle_type.strip()
     vehicle.model = model.strip() if model else None
@@ -369,8 +384,7 @@ def delete_vehicle_submit(vehicle_id: int, request: Request, db: Session = Depen
                 url="/vehicles?error=Cannot+delete+a+vehicle+currently+On+Trip",
                 status_code=303,
             )
-        db.delete(vehicle)
-        db.commit()
+        delete_vehicle_record(db, vehicle)
     return RedirectResponse(url="/vehicles", status_code=303)
 
 
@@ -526,6 +540,18 @@ def edit_driver_submit(
             status_code=400,
         )
 
+    if status != "On Trip" and _driver_has_active_trip(db, driver_id):
+        return templates.TemplateResponse(
+            request=request,
+            name="drivers/edit.html",
+            context={
+                "user": user,
+                "driver": driver,
+                "error": "Cannot change driver status while assigned to an active trip.",
+            },
+            status_code=400,
+        )
+
     driver.name = name.strip()
     driver.phone = phone.strip() if phone else None
     driver.license_number = clean_lic
@@ -549,13 +575,12 @@ def delete_driver_submit(driver_id: int, request: Request, db: Session = Depends
 
     driver = db.query(Driver).filter(Driver.id == driver_id).first()
     if driver:
-        if driver.status == "On Trip":
+        if driver.status == "On Trip" or _driver_has_active_trip(db, driver_id):
             return RedirectResponse(
                 url="/drivers?error=Cannot+delete+a+driver+currently+On+Trip",
                 status_code=303,
             )
-        db.delete(driver)
-        db.commit()
+        delete_driver_record(db, driver)
     return RedirectResponse(url="/drivers", status_code=303)
 
 
@@ -784,9 +809,7 @@ def delete_trip_submit(trip_id: int, request: Request, db: Session = Depends(get
                 url="/trips?error=Cannot+delete+a+running+trip",
                 status_code=303,
             )
-        delete_source_expense(db, "trip_toll", trip.id)
-        db.delete(trip)
-        db.commit()
+        delete_trip_record(db, trip)
     return RedirectResponse(url="/trips", status_code=303)
 
 
@@ -843,16 +866,19 @@ def create_maintenance_submit(
     if redir:
         return redir
 
-    payload = MaintenanceCreate(
-        vehicle_id=vehicle_id,
-        service_type=service_type,
-        description=description.strip() if description else None,
-        service_date=_parse_date(service_date) or date.today(),
-        next_service_date=_parse_date(next_service_date),
-        cost=_parse_float(cost, 0.0),
-        status=status,
-    )
-    _, err = create_maintenance_service(db, payload)
+    try:
+        payload = MaintenanceCreate(
+            vehicle_id=vehicle_id,
+            service_type=service_type,
+            description=description.strip() if description else None,
+            service_date=_parse_date(service_date) or date.today(),
+            next_service_date=_parse_date(next_service_date),
+            cost=_parse_float(cost, 0.0),
+            status=status,
+        )
+        _, err = create_maintenance_service(db, payload)
+    except Exception as exc:
+        err = str(exc)
     if err:
         vehicles = db.query(Vehicle).order_by(Vehicle.vehicle_number).all()
         return templates.TemplateResponse(
@@ -944,22 +970,12 @@ def add_fuel_submit(
     if redir:
         return redir
 
-    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
-    if not vehicle:
-        vehicles = db.query(Vehicle).order_by(Vehicle.vehicle_number).all()
-        return templates.TemplateResponse(
-            request=request,
-            name="fuel/add.html",
-            context={"user": user, "vehicles": vehicles, "error": "Selected vehicle not found."},
-            status_code=400,
-        )
-
     fuel_date = _parse_date(date_val) or date.today()
     odo_val = _parse_float(odometer)
     trip_id_int = _parse_int(trip_id)
 
     try:
-        FuelCreate(
+        payload = FuelCreate(
             vehicle_id=vehicle_id,
             trip_id=trip_id_int,
             quantity=quantity,
@@ -970,41 +986,24 @@ def add_fuel_submit(
         )
     except Exception as exc:
         vehicles = db.query(Vehicle).order_by(Vehicle.vehicle_number).all()
+        trips = db.query(Trip).order_by(Trip.id.desc()).limit(25).all()
         return templates.TemplateResponse(
             request=request,
             name="fuel/add.html",
-            context={"user": user, "vehicles": vehicles, "error": str(exc)},
+            context={"user": user, "vehicles": vehicles, "trips": trips, "error": str(exc)},
             status_code=400,
         )
 
-    fuel = Fuel(
-        vehicle_id=vehicle_id,
-        trip_id=trip_id_int,
-        quantity=quantity,
-        cost=cost,
-        odometer=odo_val,
-        station=station.strip() if station else None,
-        date=fuel_date,
-    )
-    db.add(fuel)
-    db.flush()
-
-    if odo_val is not None and odo_val > (vehicle.odometer or 0.0):
-        vehicle.odometer = odo_val
-
-    sync_source_expense(
-        db=db,
-        source_type="fuel",
-        source_id=fuel.id,
-        category="Fuel",
-        amount=fuel.cost,
-        expense_date=fuel.date,
-        description=f"Fuel ({fuel.quantity} L) for {vehicle.vehicle_number}"
-        + (f" at {fuel.station}" if fuel.station else ""),
-        vehicle_id=vehicle.id,
-        trip_id=fuel.trip_id,
-    )
-    db.commit()
+    _, err, status_code = create_fuel_service(db, payload)
+    if err:
+        vehicles = db.query(Vehicle).order_by(Vehicle.vehicle_number).all()
+        trips = db.query(Trip).order_by(Trip.id.desc()).limit(25).all()
+        return templates.TemplateResponse(
+            request=request,
+            name="fuel/add.html",
+            context={"user": user, "vehicles": vehicles, "trips": trips, "error": err},
+            status_code=status_code,
+        )
     return RedirectResponse(url="/fuel", status_code=303)
 
 
@@ -1016,11 +1015,7 @@ def delete_fuel_submit(fuel_id: int, request: Request, db: Session = Depends(get
     if not _is_manager_or_admin(user):
         return _forbidden(request, user, "Only Admin or Manager can delete fuel records.")
 
-    fuel = db.query(Fuel).filter(Fuel.id == fuel_id).first()
-    if fuel:
-        delete_source_expense(db, "fuel", fuel.id)
-        db.delete(fuel)
-        db.commit()
+    delete_fuel_service(db, fuel_id)
     return RedirectResponse(url="/fuel", status_code=303)
 
 
@@ -1177,8 +1172,14 @@ def users_create_submit(
         return _forbidden(request, user, "Only Administrators can create users.")
 
     clean_email = email.strip().lower()
+    if not clean_email or "@" not in clean_email:
+        return RedirectResponse(url="/users?error=Invalid+email+address", status_code=303)
     if db.query(User).filter(User.email == clean_email).first():
         return RedirectResponse(url="/users?error=Email+already+exists", status_code=303)
+
+    pwd_error = validate_password_strength(password)
+    if pwd_error:
+        return RedirectResponse(url="/users?error=Password+must+be+4+to+72+bytes", status_code=303)
 
     chosen_role = role if role in VALID_ROLES else "Staff"
     new_user = User(
@@ -1214,9 +1215,15 @@ def users_update_role_submit(
                 url="/users?error=Cannot+deactivate+your+own+account",
                 status_code=303,
             )
-        if role in VALID_ROLES:
-            target.role = role
-        target.is_active = 1 if is_active else 0
+        next_role = role if role in VALID_ROLES else target.role
+        next_active = 1 if is_active else 0
+        if would_remove_last_active_admin(db, target, new_role=next_role, new_is_active=next_active):
+            return RedirectResponse(
+                url="/users?error=Cannot+demote+or+deactivate+the+last+active+Admin",
+                status_code=303,
+            )
+        target.role = next_role
+        target.is_active = next_active
         db.commit()
     return RedirectResponse(url="/users?success=User+updated", status_code=303)
 
@@ -1237,6 +1244,11 @@ def users_delete_submit(target_id: int, request: Request, db: Session = Depends(
 
     target = db.query(User).filter(User.id == target_id).first()
     if target:
+        if would_remove_last_active_admin(db, target, new_is_active=0):
+            return RedirectResponse(
+                url="/users?error=Cannot+delete+the+last+active+Admin",
+                status_code=303,
+            )
         db.delete(target)
         db.commit()
     return RedirectResponse(url="/users?success=User+deleted", status_code=303)

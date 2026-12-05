@@ -113,9 +113,9 @@
 
     const roiCtx = document.getElementById("roiChart");
     if (roiCtx) {
-        const labels = [{% for vm in vehicle_metrics %}"{{ vm.vehicle_number }}"{% if not loop.last %},{% endif %}{% endfor %}];
-        const revenues = [{% for vm in vehicle_metrics %}{{ vm.revenue }}{% if not loop.last %},{% endif %}{% endfor %}];
-        const costs = [{% for vm in vehicle_metrics %}{{ vm.total_expense }}{% if not loop.last %},{% endif %}{% endfor %}];
+        const labels = {{ vehicle_metrics | map(attribute="vehicle_number") | list | tojson }};
+        const revenues = {{ vehicle_metrics | map(attribute="revenue") | list | tojson }};
+        const costs = {{ vehicle_metrics | map(attribute="total_expense") | list | tojson }};
         new Chart(roiCtx, {
             type: "bar",
             data: {

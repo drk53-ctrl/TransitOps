@@ -8,20 +8,23 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from backend.auth import (
-    VALID_ROLES,
     create_access_token,
     get_current_user,
     hash_password,
+    validate_password_strength,
     verify_password,
 )
 from backend.database import get_db
 from backend.model import User
+from backend.rate_limit import rate_limit
 from backend.schemas import (
+    ChangePasswordRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
     Token,
     UserCreate,
     UserOut,
+    UserProfileUpdate,
     VerifyOTPRequest,
 )
 from backend.services.password_reset_service import (
@@ -39,6 +42,16 @@ router = APIRouter(
 )
 
 
+def _is_https_request(request: Request) -> bool:
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or forwarded_proto == "https"
+
+
+def _assign_public_signup_role(db: Session) -> str:
+    """Bootstrap the very first account as Admin; all subsequent public signups are Staff."""
+    return "Admin" if db.query(User.id).first() is None else "Staff"
+
+
 @router.post("/signup")
 def signup(
     request: Request,
@@ -47,10 +60,18 @@ def signup(
     role: str = Form("Staff"),
     full_name: Optional[str] = Form(None),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("signup", max_requests=20, window_seconds=300)),
 ):
     clean_email = email.strip().lower()
-    existing = db.query(User).filter(User.email == clean_email).first()
+    if not clean_email or "@" not in clean_email:
+        return templates.TemplateResponse(
+            request=request,
+            name="signup.html",
+            context={"error": "Please enter a valid email address."},
+            status_code=400,
+        )
 
+    existing = db.query(User).filter(User.email == clean_email).first()
     if existing:
         return templates.TemplateResponse(
             request=request,
@@ -59,15 +80,16 @@ def signup(
             status_code=400,
         )
 
-    if len(password) < 4:
+    pwd_error = validate_password_strength(password)
+    if pwd_error:
         return templates.TemplateResponse(
             request=request,
             name="signup.html",
-            context={"error": "Password must be at least 4 characters."},
+            context={"error": pwd_error},
             status_code=400,
         )
 
-    chosen_role = role if role in VALID_ROLES else "Staff"
+    chosen_role = _assign_public_signup_role(db)
 
     user = User(
         email=clean_email,
@@ -90,6 +112,7 @@ def login(
     username: str = Form(...),
     password: str = Form(...),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("login", max_requests=20, window_seconds=60)),
 ):
     clean_email = username.strip().lower()
     user = db.query(User).filter(User.email == clean_email).first()
@@ -124,6 +147,7 @@ def login(
         value=token,
         httponly=True,
         samesite="lax",
+        secure=_is_https_request(request),
     )
     return response
 
@@ -133,6 +157,7 @@ def login_for_access_token(
     username: str = Form(...),
     password: str = Form(...),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("token", max_requests=20, window_seconds=60)),
 ):
     clean_email = username.strip().lower()
     user = db.query(User).filter(User.email == clean_email).first()
@@ -148,19 +173,21 @@ def login_for_access_token(
 
 
 @router.post("/api-signup", response_model=UserOut)
-def api_signup(data: UserCreate, db: Session = Depends(get_db)):
+def api_signup(
+    data: UserCreate,
+    db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("api_signup", max_requests=20, window_seconds=300)),
+):
     clean_email = data.email.strip().lower()
     if not clean_email or "@" not in clean_email:
         raise HTTPException(status_code=400, detail="Please enter a valid email address.")
     if db.query(User).filter(User.email == clean_email).first():
         raise HTTPException(status_code=400, detail="Email is already registered.")
-    if len(data.password) < 4:
-        raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
-    if len(data.password.encode("utf-8")) > 72:
-        raise HTTPException(status_code=400, detail="Password must be 72 bytes or fewer.")
+    pwd_error = validate_password_strength(data.password)
+    if pwd_error:
+        raise HTTPException(status_code=400, detail=pwd_error)
 
-    normalized_role = (data.role or "Staff").strip().title()
-    chosen_role = normalized_role if normalized_role in VALID_ROLES else "Staff"
+    chosen_role = _assign_public_signup_role(db)
     user = User(
         email=clean_email,
         password=hash_password(data.password),
@@ -179,6 +206,37 @@ def read_current_user(current_user: User = Depends(get_current_user)):
     return current_user
 
 
+@router.put("/me", response_model=UserOut)
+def update_current_user(
+    data: UserProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    current_user.full_name = data.full_name.strip() if data.full_name and data.full_name.strip() else None
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
+
+@router.post("/change-password")
+def change_password(
+    data: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not verify_password(data.current_password, current_user.password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    if data.confirm_password is not None and data.new_password != data.confirm_password:
+        raise HTTPException(status_code=400, detail="Passwords do not match.")
+    pwd_error = validate_password_strength(data.new_password)
+    if pwd_error:
+        raise HTTPException(status_code=400, detail=pwd_error)
+
+    current_user.password = hash_password(data.new_password)
+    db.commit()
+    return {"message": "Password updated successfully."}
+
+
 @router.get("/logout")
 def logout():
     response = RedirectResponse(url="/login", status_code=303)
@@ -191,6 +249,7 @@ def forgot_password_submit(
     request: Request,
     email: str = Form(...),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("forgot_password_web", max_requests=10, window_seconds=300)),
 ):
     ok, msg, code = request_password_reset(db, email)
     if not ok:
@@ -215,6 +274,7 @@ def reset_password_submit(
     new_password: str = Form(...),
     confirm_password: str = Form(...),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("reset_password_web", max_requests=15, window_seconds=300)),
 ):
     ok, msg, code = reset_password_with_otp(
         db=db,
@@ -237,6 +297,7 @@ def reset_password_submit(
 def api_forgot_password(
     data: ForgotPasswordRequest,
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("forgot_password", max_requests=10, window_seconds=300)),
 ):
     ok, msg, code = request_password_reset(db, data.email)
     if not ok:
@@ -248,6 +309,7 @@ def api_forgot_password(
 def api_verify_otp(
     data: VerifyOTPRequest,
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("verify_otp", max_requests=15, window_seconds=300)),
 ):
     _, err, code = verify_password_reset_otp(db, data.email, data.otp)
     if err:
@@ -259,6 +321,7 @@ def api_verify_otp(
 def api_reset_password(
     data: ResetPasswordRequest,
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit("reset_password", max_requests=15, window_seconds=300)),
 ):
     ok, msg, code = reset_password_with_otp(
         db=db,

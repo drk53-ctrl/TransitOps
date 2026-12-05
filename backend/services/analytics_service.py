@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from backend.model import Driver, Expense, Fuel, Maintenance, Trip, Vehicle
 from backend.services.expense_service import get_expense_breakdown
@@ -13,7 +13,12 @@ def get_dashboard_data(db: Session) -> dict:
 
     vehicles = db.query(Vehicle).all()
     drivers = db.query(Driver).all()
-    trips = db.query(Trip).order_by(Trip.id.desc()).all()
+    trips = (
+        db.query(Trip)
+        .options(joinedload(Trip.vehicle), joinedload(Trip.driver))
+        .order_by(Trip.id.desc())
+        .all()
+    )
 
     total_vehicles = len(vehicles)
     available_vehicles = sum(1 for v in vehicles if v.status == "Available")

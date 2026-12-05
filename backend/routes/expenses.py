@@ -1,11 +1,12 @@
 from datetime import date
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, require_roles
 from backend.database import get_db
-from backend.model import Expense, User, Vehicle
+from backend.model import Expense, Trip, User, Vehicle
 from backend.schemas import ExpenseCreate, ExpenseOut, ExpenseUpdate
 from backend.services.expense_service import get_expense_breakdown
 
@@ -17,10 +18,24 @@ router = APIRouter(
 
 @router.get("", response_model=list[ExpenseOut])
 def get_expenses(
+    category: Optional[str] = None,
+    vehicle_id: Optional[int] = None,
+    limit: Optional[int] = None,
+    offset: int = 0,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    return db.query(Expense).order_by(Expense.date.desc(), Expense.id.desc()).all()
+    query = db.query(Expense)
+    if category and category != "All":
+        query = query.filter(Expense.category == category)
+    if vehicle_id is not None:
+        query = query.filter(Expense.vehicle_id == vehicle_id)
+    query = query.order_by(Expense.date.desc(), Expense.id.desc())
+    if offset > 0:
+        query = query.offset(offset)
+    if limit is not None and limit > 0:
+        query = query.limit(limit)
+    return query.all()
 
 
 @router.get("/summary")
@@ -53,6 +68,10 @@ def create_expense(
         vehicle = db.query(Vehicle).filter(Vehicle.id == data.vehicle_id).first()
         if not vehicle:
             raise HTTPException(status_code=404, detail="Vehicle not found")
+    if data.trip_id is not None:
+        trip = db.query(Trip).filter(Trip.id == data.trip_id).first()
+        if not trip:
+            raise HTTPException(status_code=404, detail="Trip not found")
 
     payload = data.model_dump()
     if not payload.get("date"):
@@ -76,8 +95,21 @@ def update_expense(
     expense = db.query(Expense).filter(Expense.id == expense_id).first()
     if not expense:
         raise HTTPException(status_code=404, detail="Expense record not found")
+    if (expense.source_type or "manual") != "manual":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Auto-synced expense ({expense.source_type}) must be edited from its source record.",
+        )
 
-    for key, value in data.model_dump(exclude_unset=True).items():
+    values = data.model_dump(exclude_unset=True)
+    if values.get("vehicle_id") is not None:
+        if not db.query(Vehicle).filter(Vehicle.id == values["vehicle_id"]).first():
+            raise HTTPException(status_code=404, detail="Vehicle not found")
+    if values.get("trip_id") is not None:
+        if not db.query(Trip).filter(Trip.id == values["trip_id"]).first():
+            raise HTTPException(status_code=404, detail="Trip not found")
+
+    for key, value in values.items():
         setattr(expense, key, value)
 
     db.commit()

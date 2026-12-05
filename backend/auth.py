@@ -40,6 +40,15 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
+def validate_password_strength(password: str) -> Optional[str]:
+    """Validate password length and bcrypt's 72-byte limit. Returns error message or None."""
+    if not password or len(password) < 4:
+        return "Password must be at least 4 characters."
+    if len(password.encode("utf-8")) > 72:
+        return "Password must be 72 bytes or fewer."
+    return None
+
+
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     payload = data.copy()
     expire = datetime.now(timezone.utc) + (
